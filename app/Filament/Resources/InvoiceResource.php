@@ -11,10 +11,13 @@ use Filament\Forms;
 use Filament\Forms\Form;
 use Filament\Notifications\Notification;
 use Filament\Resources\Resource;
+use Filament\Support\RawJs;
 use Filament\Tables;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\HtmlString;
+use Illuminate\Support\Str;
 use pxlrbt\FilamentExcel\Actions\Tables\ExportAction;
 use pxlrbt\FilamentExcel\Actions\Tables\ExportBulkAction;
 use pxlrbt\FilamentExcel\Columns\Column;
@@ -91,22 +94,79 @@ class InvoiceResource extends Resource
                                             ->nullable(),
                                         Forms\Components\Select::make('parent_invoice_id')
                                             ->label('Invoice DP Sebelumnya (Opsional)')
-                                            ->helperText('Tautkan ke invoice DP sebelumnya jika invoice ini adalah Pelunasan.')
-                                            ->relationship(
-                                                name: 'parentInvoice',
-                                                titleAttribute: 'invoice_number',
-                                                modifyQueryUsing: fn (Builder $query, Forms\Get $get, ?Invoice $record): Builder => $query
-                                                    ->when($record, fn (Builder $q, Invoice $inv): Builder => $q->whereKeyNot($inv->getKey()))
-                                                    ->when($get('client_id'), fn (Builder $q, $clientId): Builder => $q->where('client_id', $clientId))
-                                            )
+                                            ->helperText('Tautkan ke invoice DP/termin sebelumnya untuk melanjutkan pembayaran.')
+                                            ->options(fn (Forms\Get $get, ?Invoice $record): array => self::getParentInvoiceOptions(
+                                                clientId: $get('client_id'),
+                                                excludeId: $record?->getKey(),
+                                            ))
+                                            ->getSearchResultsUsing(fn (string $search, Forms\Get $get, ?Invoice $record): array => self::getParentInvoiceOptions(
+                                                clientId: $get('client_id'),
+                                                excludeId: $record?->getKey(),
+                                                search: $search,
+                                            ))
+                                            ->getOptionLabelUsing(function ($value): ?string {
+                                                if (! $value) {
+                                                    return null;
+                                                }
+
+                                                $invoice = Invoice::query()->with('client')->find($value);
+
+                                                return $invoice?->formatParentOptionLabel();
+                                            })
                                             ->searchable()
-                                            ->preload()
                                             ->live()
                                             ->afterStateUpdated(function (Forms\Set $set, Forms\Get $get, ?string $state): void {
-                                                if ($state && ($parent = Invoice::find($state))) {
-                                                    $set('dp_paid', number_format((float) $parent->total_amount, 2, '.', ''));
+                                                if ($state && ($parent = Invoice::query()->with('items')->find($state))) {
+                                                    if (! $get('client_id') && $parent->client_id) {
+                                                        $set('client_id', $parent->client_id);
+                                                    }
+
+                                                    if (! $get('project_id') && $parent->project_id) {
+                                                        $set('project_id', $parent->project_id);
+                                                    }
+
+                                                    if ($parent->currency) {
+                                                        $set('currency', $parent->currency);
+                                                    }
+
+                                                    if ($get('template_type') !== 'termin_dp') {
+                                                        $set('template_type', 'termin_dp');
+                                                    }
+
+                                                    if (! $get('term_label')) {
+                                                        $set('term_label', 'Pelunasan');
+                                                    }
+
+                                                    if ($get('term_percentage') === null || $get('term_percentage') === '') {
+                                                        $set('term_percentage', 100);
+                                                    }
+
+                                                    if ($parent->items->isNotEmpty()) {
+                                                        $copiedItems = [];
+
+                                                        foreach ($parent->items as $item) {
+                                                            $qty = (float) $item->qty;
+                                                            $unitPrice = (float) $item->unit_price;
+                                                            $amount = $qty * $unitPrice;
+
+                                                            $copiedItems[(string) Str::uuid()] = [
+                                                                'category' => $item->category === 'addon' ? 'addon' : 'main',
+                                                                'title' => $item->title,
+                                                                'description' => $item->description,
+                                                                'period' => $item->period,
+                                                                'qty' => rtrim(rtrim(number_format($qty, 2, '.', ''), '0'), '.'),
+                                                                'unit_price' => (string) (int) round($unitPrice),
+                                                                'amount' => number_format($amount, 2, '.', ''),
+                                                            ];
+                                                        }
+
+                                                        $set('items', $copiedItems);
+                                                    }
+
+                                                    $accumulatedPaid = $parent->getAccumulatedPaidInChain();
+                                                    $set('dp_paid', (string) (int) round($accumulatedPaid));
                                                 } else {
-                                                    $set('dp_paid', '0.00');
+                                                    $set('dp_paid', '0');
                                                 }
 
                                                 self::recalculateInvoiceTotals($set, $get);
@@ -151,6 +211,38 @@ class InvoiceResource extends Resource
                                             ])
                                             ->default('retainer_addon')
                                             ->live()
+                                            ->afterStateUpdated(function (Forms\Set $set, Forms\Get $get, ?string $state): void {
+                                                $items = $get('items') ?? [];
+
+                                                if (is_array($items) && $items !== []) {
+                                                    $defaultCategory = $state === 'retainer_addon' ? 'retainer' : 'main';
+
+                                                    foreach ($items as $key => $item) {
+                                                        if ($state === 'task_based') {
+                                                            $items[$key]['category'] = 'main';
+                                                        } elseif ($state === 'termin_dp') {
+                                                            if (! in_array($item['category'] ?? '', ['main', 'addon'], true)) {
+                                                                $items[$key]['category'] = 'main';
+                                                            }
+                                                        } elseif (! in_array($item['category'] ?? '', ['retainer', 'addon', 'main'], true)) {
+                                                            $items[$key]['category'] = $defaultCategory;
+                                                        }
+                                                    }
+
+                                                    $set('items', $items);
+                                                }
+
+                                                if ($state === 'termin_dp') {
+                                                    if (! $get('term_label')) {
+                                                        $set('term_label', 'DP 50%');
+                                                    }
+                                                    if ($get('term_percentage') === null || $get('term_percentage') === '') {
+                                                        $set('term_percentage', 50);
+                                                    }
+                                                }
+
+                                                self::recalculateInvoiceTotals($set, $get);
+                                            })
                                             ->required(),
                                         Forms\Components\Select::make('status')
                                             ->label('Status')
@@ -174,10 +266,23 @@ class InvoiceResource extends Resource
                                             ->columnSpanFull(),
                                     ]),
 
-                                Forms\Components\Section::make('Rincian Item')
+                                Forms\Components\Section::make(fn (Forms\Get $get): string => match ($get('template_type')) {
+                                    'task_based' => 'Rincian Tugas',
+                                    'termin_dp' => 'Rincian Termin / Deliverable',
+                                    default => 'Rincian Item (Retainer & Add-on)',
+                                })
                                     ->schema([
                                         Forms\Components\Repeater::make('items')
-                                            ->label('Daftar Item')
+                                            ->label(fn (Forms\Get $get): string => match ($get('../../template_type') ?? $get('template_type')) {
+                                                'task_based' => 'Daftar Tugas',
+                                                'termin_dp' => 'Rincian Item / Paket',
+                                                default => 'Daftar Item',
+                                            })
+                                            ->addActionLabel(fn (Forms\Get $get): string => match ($get('template_type')) {
+                                                'task_based' => 'Tambah Tugas',
+                                                'termin_dp' => 'Tambah Item',
+                                                default => 'Tambah Item',
+                                            })
                                             ->relationship()
                                             ->defaultItems(1)
                                             ->columns(3)
@@ -191,49 +296,137 @@ class InvoiceResource extends Resource
                                             ->schema([
                                                 Forms\Components\Select::make('category')
                                                     ->label('Kategori')
-                                                    ->options([
-                                                        'main' => 'Utama (Main)',
-                                                        'retainer' => 'Retainer',
-                                                        'addon' => 'Add-on',
-                                                    ])
-                                                    ->default('main')
+                                                    ->options(fn (Forms\Get $get): array => match ($get('../../template_type')) {
+                                                        'termin_dp' => [
+                                                            'main' => 'Paket Utama / Project',
+                                                            'addon' => 'Additional Task (Opsional)',
+                                                        ],
+                                                        default => [
+                                                            'retainer' => 'Retainer',
+                                                            'addon' => 'Add-on',
+                                                            'main' => 'Utama (Main)',
+                                                        ],
+                                                    })
+                                                    ->default(fn (Forms\Get $get): string => ($get('../../template_type') ?? 'retainer_addon') === 'retainer_addon' ? 'retainer' : 'main')
+                                                    ->hidden(fn (Forms\Get $get): bool => ($get('../../template_type') ?? 'retainer_addon') === 'task_based')
+                                                    ->dehydrated()
                                                     ->live()
                                                     ->afterStateUpdated(fn (Forms\Set $set, Forms\Get $get) => self::recalculateInvoiceTotals($set, $get, '../../'))
-                                                    ->required(),
+                                                    ->required(fn (Forms\Get $get): bool => ($get('../../template_type') ?? 'retainer_addon') !== 'task_based'),
                                                 Forms\Components\TextInput::make('title')
-                                                    ->label('Judul Item')
+                                                    ->label(fn (Forms\Get $get): string => match ($get('../../template_type')) {
+                                                        'task_based' => 'Nama Tugas / Task',
+                                                        'termin_dp' => 'Judul Paket / Deskripsi',
+                                                        default => 'Judul Item',
+                                                    })
+                                                    ->placeholder(fn (Forms\Get $get): string => match ($get('../../template_type')) {
+                                                        'task_based' => 'Contoh: Perbaikan Bug Checkout',
+                                                        'termin_dp' => 'Contoh: Paket Website Company Profile',
+                                                        default => 'Contoh: Maintenance Website & Server',
+                                                    })
+                                                    ->columnSpan(fn (Forms\Get $get): int => in_array($get('../../template_type') ?? 'retainer_addon', ['task_based', 'termin_dp'], true) ? 2 : 1)
                                                     ->required()
                                                     ->maxLength(255),
                                                 Forms\Components\TextInput::make('period')
-                                                    ->label('Periode')
-                                                    ->placeholder('Contoh: Des 2026')
+                                                    ->label(fn (Forms\Get $get): string => match ($get('../../template_type')) {
+                                                        'task_based' => 'Tanggal / Sprint',
+                                                        default => 'Periode',
+                                                    })
+                                                    ->placeholder(fn (Forms\Get $get): string => match ($get('../../template_type')) {
+                                                        'task_based' => 'Contoh: 25 Des 2026',
+                                                        default => 'Contoh: Des 2026',
+                                                    })
+                                                    ->hidden(fn (Forms\Get $get): bool => ($get('../../template_type') ?? 'retainer_addon') === 'termin_dp')
                                                     ->maxLength(255)
                                                     ->nullable(),
                                                 Forms\Components\Textarea::make('description')
-                                                    ->label('Deskripsi')
+                                                    ->label(fn (Forms\Get $get): string => match ($get('../../template_type')) {
+                                                        'task_based' => 'Detail Tugas',
+                                                        'termin_dp' => 'Rincian Deliverable',
+                                                        default => 'Deskripsi',
+                                                    })
+                                                    ->placeholder(fn (Forms\Get $get): string => match ($get('../../template_type')) {
+                                                        'task_based' => 'Jelaskan output atau pengerjaan tugas...',
+                                                        'termin_dp' => 'Lingkup pekerjaan pada termin ini...',
+                                                        default => 'Rincian layanan rutin atau tambahan...',
+                                                    })
                                                     ->rows(2)
                                                     ->columnSpanFull(),
                                                 Forms\Components\TextInput::make('qty')
-                                                    ->label('Qty')
+                                                    ->label(fn (Forms\Get $get): string => match ($get('../../template_type')) {
+                                                        'task_based' => 'Qty / Jam',
+                                                        default => 'Qty',
+                                                    })
                                                     ->numeric()
                                                     ->default(1)
                                                     ->required()
                                                     ->live(debounce: 300)
                                                     ->afterStateUpdated(fn (Forms\Set $set, Forms\Get $get) => self::updateItemAndInvoiceTotals($set, $get)),
                                                 Forms\Components\TextInput::make('unit_price')
-                                                    ->label('Harga Satuan')
+                                                    ->label(fn (Forms\Get $get): string => match ($get('../../template_type')) {
+                                                        'task_based' => 'Tarif / Harga',
+                                                        'termin_dp' => 'Harga Satuan',
+                                                        default => 'Harga Satuan',
+                                                    })
+                                                    ->formatStateUsing(fn ($state): ?string => filled($state) ? (string) (int) round((float) $state) : null)
+                                                    ->mask(RawJs::make('$money($input, \',\', \'.\', 0)'))
+                                                    ->stripCharacters('.')
+                                                    ->dehydrateStateUsing(fn ($state): float => filled($state) ? self::parseMoney($state) : 0.0)
                                                     ->numeric()
+                                                    ->prefix(fn (Forms\Get $get): string => ($get('../../currency') ?? 'IDR') === 'USD' ? '$' : 'Rp')
                                                     ->default(0)
                                                     ->required()
                                                     ->live(debounce: 300)
                                                     ->afterStateUpdated(fn (Forms\Set $set, Forms\Get $get) => self::updateItemAndInvoiceTotals($set, $get)),
-                                                Forms\Components\TextInput::make('amount')
-                                                    ->label('Jumlah')
-                                                    ->numeric()
+                                                Forms\Components\Placeholder::make('amount_display')
+                                                    ->label(fn (Forms\Get $get): string => match ($get('../../template_type')) {
+                                                        'task_based' => 'Total Tugas',
+                                                        'termin_dp' => 'Subtotal',
+                                                        default => 'Jumlah',
+                                                    })
+                                                    ->content(function (Forms\Get $get): string {
+                                                        $qty = self::parseMoney($get('qty') ?? 0);
+                                                        $unitPrice = self::parseMoney($get('unit_price') ?? 0);
+
+                                                        return self::formatCurrencyForExport($qty * $unitPrice, $get('../../currency') ?? 'IDR');
+                                                    }),
+                                                Forms\Components\Hidden::make('amount')
                                                     ->default(0)
-                                                    ->readOnly()
                                                     ->dehydrated(),
                                             ]),
+                                    ]),
+
+                                Forms\Components\Section::make('Pengaturan Termin')
+                                    ->columns(3)
+                                    ->visible(fn (Forms\Get $get): bool => $get('template_type') === 'termin_dp')
+                                    ->schema([
+                                        Forms\Components\TextInput::make('term_label')
+                                            ->label('Label Termin')
+                                            ->placeholder('Contoh: DP 50%')
+                                            ->default('DP 50%')
+                                            ->live(debounce: 300)
+                                            ->maxLength(100),
+                                        Forms\Components\TextInput::make('term_percentage')
+                                            ->label('Persentase (%)')
+                                            ->numeric()
+                                            ->minValue(0)
+                                            ->maxValue(100)
+                                            ->suffix('%')
+                                            ->default(50)
+                                            ->live(debounce: 300)
+                                            ->afterStateUpdated(fn (Forms\Set $set, Forms\Get $get) => self::recalculateInvoiceTotals($set, $get)),
+                                        Forms\Components\TextInput::make('dp_paid')
+                                            ->label('Sudah Dibayar / Potongan DP')
+                                            ->helperText('Opsional untuk pelunasan.')
+                                            ->formatStateUsing(fn ($state): ?string => filled($state) ? (string) (int) round((float) $state) : null)
+                                            ->mask(RawJs::make('$money($input, \',\', \'.\', 0)'))
+                                            ->stripCharacters('.')
+                                            ->dehydrateStateUsing(fn ($state): float => filled($state) ? self::parseMoney($state) : 0.0)
+                                            ->numeric()
+                                            ->prefix(fn (Forms\Get $get): string => $get('currency') === 'USD' ? '$' : 'Rp')
+                                            ->default(0)
+                                            ->live(debounce: 300)
+                                            ->afterStateUpdated(fn (Forms\Set $set, Forms\Get $get) => self::recalculateInvoiceTotals($set, $get)),
                                     ]),
 
                                 Forms\Components\Section::make('Catatan & Arsip')
@@ -256,34 +449,44 @@ class InvoiceResource extends Resource
                                     ->schema([
                                         Forms\Components\Placeholder::make('retainer_subtotal')
                                             ->label('Subtotal Retainer')
+                                            ->visible(fn (Forms\Get $get): bool => ($get('template_type') ?? 'retainer_addon') === 'retainer_addon')
                                             ->content(fn (Forms\Get $get): string => self::formatCurrencyForExport(self::sumCategory($get, 'retainer'), $get('currency'))),
                                         Forms\Components\Placeholder::make('addon_subtotal')
                                             ->label('Subtotal Add-on')
+                                            ->visible(fn (Forms\Get $get): bool => in_array($get('template_type') ?? 'retainer_addon', ['retainer_addon', 'termin_dp'], true))
                                             ->content(fn (Forms\Get $get): string => self::formatCurrencyForExport(self::sumCategory($get, 'addon'), $get('currency'))),
                                         Forms\Components\Placeholder::make('main_subtotal')
                                             ->label('Subtotal Utama')
                                             ->content(fn (Forms\Get $get): string => self::formatCurrencyForExport(self::sumCategory($get, 'main'), $get('currency'))),
-                                        Forms\Components\TextInput::make('subtotal')
+                                        Forms\Components\Placeholder::make('subtotal_display')
                                             ->label('Subtotal Keseluruhan')
-                                            ->numeric()
-                                            ->prefix(fn (Forms\Get $get): string => $get('currency') === 'USD' ? '$' : 'Rp')
+                                            ->content(fn (Forms\Get $get): string => self::formatCurrencyForExport(self::parseMoney($get('subtotal')), $get('currency'))),
+                                        Forms\Components\Hidden::make('subtotal')
                                             ->default(0)
-                                            ->readOnly()
                                             ->dehydrated(),
-                                        Forms\Components\TextInput::make('dp_paid')
+                                        Forms\Components\Placeholder::make('dp_paid_display')
                                             ->label('Sudah Dibayar / Potongan DP')
-                                            ->numeric()
-                                            ->prefix(fn (Forms\Get $get): string => $get('currency') === 'USD' ? '$' : 'Rp')
+                                            ->visible(fn (Forms\Get $get): bool => $get('template_type') === 'termin_dp' || self::parseMoney($get('dp_paid')) > 0)
+                                            ->content(fn (Forms\Get $get): string => '- ' . self::formatCurrencyForExport(self::parseMoney($get('dp_paid')), $get('currency'))),
+                                        Forms\Components\Placeholder::make('total_amount_display')
+                                            ->label(fn (Forms\Get $get): string => $get('template_type') === 'termin_dp'
+                                                ? trim(($get('term_label') ?: 'Termin') . ' (DUE NOW)')
+                                                : 'TOTAL TAGIHAN')
+                                            ->content(fn (Forms\Get $get): string => self::formatCurrencyForExport(self::parseMoney($get('total_amount')), $get('currency'))),
+                                        Forms\Components\Hidden::make('total_amount')
                                             ->default(0)
-                                            ->live(debounce: 300)
-                                            ->afterStateUpdated(fn (Forms\Set $set, Forms\Get $get) => self::recalculateInvoiceTotals($set, $get)),
-                                        Forms\Components\TextInput::make('total_amount')
-                                            ->label('TOTAL TAGIHAN')
-                                            ->numeric()
-                                            ->prefix(fn (Forms\Get $get): string => $get('currency') === 'USD' ? '$' : 'Rp')
-                                            ->default(0)
-                                            ->readOnly()
                                             ->dehydrated(),
+                                        Forms\Components\Placeholder::make('remaining_balance_display')
+                                            ->label('REMAINING BALANCE')
+                                            ->visible(fn (Forms\Get $get): bool => $get('template_type') === 'termin_dp')
+                                            ->content(function (Forms\Get $get): string {
+                                                $subtotal = self::parseMoney($get('subtotal'));
+                                                $dpPaid = self::parseMoney($get('dp_paid'));
+                                                $dueNow = self::parseMoney($get('total_amount'));
+                                                $remaining = max(0, $subtotal - $dpPaid - $dueNow);
+
+                                                return self::formatCurrencyForExport($remaining, $get('currency'));
+                                            }),
                                         Forms\Components\Actions::make([
                                             Forms\Components\Actions\Action::make('save_draft')
                                                 ->label('Simpan Draft')
@@ -323,7 +526,7 @@ class InvoiceResource extends Resource
 
         foreach ($items as $item) {
             if (($item['category'] ?? 'main') === $category) {
-                $sum += ((float) ($item['qty'] ?? 0)) * ((float) ($item['unit_price'] ?? 0));
+                $sum += self::parseMoney($item['qty'] ?? 0) * self::parseMoney($item['unit_price'] ?? 0);
             }
         }
 
@@ -332,11 +535,59 @@ class InvoiceResource extends Resource
 
     protected static function updateItemAndInvoiceTotals(Forms\Set $set, Forms\Get $get): void
     {
-        $qty = (float) ($get('qty') ?? 0);
-        $unitPrice = (float) ($get('unit_price') ?? 0);
+        $qty = self::parseMoney($get('qty') ?? 0);
+        $unitPrice = self::parseMoney($get('unit_price') ?? 0);
         $set('amount', number_format($qty * $unitPrice, 2, '.', ''));
 
         self::recalculateInvoiceTotals($set, $get, '../../');
+    }
+
+    public static function parseMoney(mixed $value): float
+    {
+        if (is_int($value) || is_float($value)) {
+            return (float) $value;
+        }
+
+        $str = trim((string) $value);
+        if ($str === '') {
+            return 0.0;
+        }
+
+        $cleaned = str_replace(['Rp', '$', ' '], '', $str);
+        if (str_contains($cleaned, '.') && str_contains($cleaned, ',')) {
+            $cleaned = str_replace('.', '', $cleaned);
+            $cleaned = str_replace(',', '.', $cleaned);
+        } elseif (str_contains($cleaned, '.') && preg_match('/\.\d{3}(\.|$)/', $cleaned)) {
+            $cleaned = str_replace('.', '', $cleaned);
+        } elseif (str_contains($cleaned, ',')) {
+            $cleaned = str_replace(',', '.', $cleaned);
+        }
+
+        return is_numeric($cleaned) ? (float) $cleaned : 0.0;
+    }
+
+    protected static function getParentInvoiceOptions(mixed $clientId = null, mixed $excludeId = null, ?string $search = null): array
+    {
+        $query = Invoice::query()
+            ->with('client')
+            ->where('template_type', 'termin_dp')
+            ->when($clientId, fn (Builder $q, $id): Builder => $q->where('client_id', $id))
+            ->when($excludeId, fn (Builder $q, $id): Builder => $q->whereKeyNot($id))
+            ->when($search, function (Builder $q, string $term): Builder {
+                return $q->where(function (Builder $inner) use ($term): void {
+                    $inner->where('invoice_number', 'like', "%{$term}%")
+                        ->orWhereHas('client', fn (Builder $cq): Builder => $cq->where('name', 'like', "%{$term}%"));
+                });
+            })
+            ->orderByDesc('issue_date');
+
+        return $query
+            ->get()
+            ->filter(fn (Invoice $inv): bool => $inv->getProjectRemainingBalance() > 0)
+            ->mapWithKeys(fn (Invoice $inv): array => [
+                $inv->id => $inv->formatParentOptionLabel(),
+            ])
+            ->toArray();
     }
 
     protected static function recalculateInvoiceTotals(Forms\Set $set, Forms\Get $get, string $prefix = ''): void
@@ -345,13 +596,25 @@ class InvoiceResource extends Resource
         $subtotal = 0.0;
 
         foreach ($items as $item) {
-            $qty = (float) ($item['qty'] ?? 0);
-            $unitPrice = (float) ($item['unit_price'] ?? 0);
+            $qty = self::parseMoney($item['qty'] ?? 0);
+            $unitPrice = self::parseMoney($item['unit_price'] ?? 0);
             $subtotal += $qty * $unitPrice;
         }
 
-        $dpPaid = (float) ($get("{$prefix}dp_paid") ?? 0);
-        $totalAmount = max(0, $subtotal - $dpPaid);
+        $dpPaid = self::parseMoney($get("{$prefix}dp_paid") ?? 0);
+        $netBase = max(0, $subtotal - $dpPaid);
+
+        $templateType = $get("{$prefix}template_type") ?? 'retainer_addon';
+        if ($templateType === 'termin_dp') {
+            $rawPct = $get("{$prefix}term_percentage");
+            $pct = ($rawPct !== null && $rawPct !== '') ? (float) $rawPct : 100.0;
+            if ($pct <= 0 || $pct > 100) {
+                $pct = 100.0;
+            }
+            $totalAmount = min($netBase, round($subtotal * ($pct / 100), 2));
+        } else {
+            $totalAmount = $netBase;
+        }
 
         $set("{$prefix}subtotal", number_format($subtotal, 2, '.', ''));
         $set("{$prefix}total_amount", number_format($totalAmount, 2, '.', ''));
@@ -492,12 +755,36 @@ class InvoiceResource extends Resource
                     ->label('Export Excel')
                     ->exports([
                         ExcelExport::make()
-                            ->fromTable()
+                            ->modifyQueryUsing(fn (Builder $query): Builder => $query->with([
+                                'client',
+                                'project',
+                                'parentInvoice',
+                                'items',
+                                'senderProfile',
+                            ]))
                             ->withFilename(fn (): string => 'Laporan-Invoice-' . now()->format('Y-m-d'))
                             ->withColumns([
                                 Column::make('invoice_number')->heading('No. Invoice'),
                                 Column::make('client.name')->heading('Klien'),
                                 Column::make('project.name')->heading('Proyek'),
+                                Column::make('template_type')
+                                    ->heading('Tipe Template')
+                                    ->formatStateUsing(fn (?string $state): string => match ($state) {
+                                        'retainer_addon' => 'Retainer + Add-on',
+                                        'task_based' => 'Task-based',
+                                        'termin_dp' => 'Termin DP/Pelunasan',
+                                        default => (string) ($state ?: '-'),
+                                    }),
+                                Column::make('term_label')
+                                    ->heading('Label Termin')
+                                    ->formatStateUsing(fn (?string $state): string => $state ?: '-'),
+                                Column::make('term_percentage')
+                                    ->heading('Persentase (%)')
+                                    ->getStateUsing(fn (Invoice $record): ?float => $record->term_percentage !== null ? (float) $record->term_percentage : null)
+                                    ->format('0"%"'),
+                                Column::make('parentInvoice.invoice_number')
+                                    ->heading('Ref. Invoice DP')
+                                    ->formatStateUsing(fn (?string $state): string => $state ?: '-'),
                                 Column::make('billing_month')->heading('Bulan Tagihan'),
                                 Column::make('issue_date')
                                     ->heading('Tanggal Terbit')
@@ -506,15 +793,27 @@ class InvoiceResource extends Resource
                                     ->heading('Jatuh Tempo')
                                     ->formatStateUsing(fn ($state): string => $state ? Carbon::parse($state)->format('d-m-Y') : '-'),
                                 Column::make('currency')->heading('Mata Uang'),
+                                Column::make('items_summary')
+                                    ->heading('Ringkasan Item')
+                                    ->getStateUsing(fn (Invoice $record): string => $record->items->pluck('title')->filter()->implode(', ') ?: '-'),
                                 Column::make('subtotal')
                                     ->heading('Subtotal')
-                                    ->formatStateUsing(fn ($state, Invoice $record): string => self::formatCurrencyForExport($state, $record->currency)),
+                                    ->getStateUsing(fn (Invoice $record): float => (float) $record->subtotal)
+                                    ->format('"Rp "#,##0'),
                                 Column::make('dp_paid')
                                     ->heading('DP Dibayar')
-                                    ->formatStateUsing(fn ($state, Invoice $record): string => self::formatCurrencyForExport($state, $record->currency)),
+                                    ->getStateUsing(fn (Invoice $record): float => (float) $record->dp_paid)
+                                    ->format('"Rp "#,##0'),
                                 Column::make('total_amount')
                                     ->heading('Total Tagihan')
-                                    ->formatStateUsing(fn ($state, Invoice $record): string => self::formatCurrencyForExport($state, $record->currency)),
+                                    ->getStateUsing(fn (Invoice $record): float => (float) $record->total_amount)
+                                    ->format('"Rp "#,##0'),
+                                Column::make('remaining_balance')
+                                    ->heading('Sisa Tagihan')
+                                    ->getStateUsing(fn (Invoice $record): float => $record->template_type === 'termin_dp'
+                                        ? max(0, (float) $record->subtotal - (float) $record->dp_paid - (float) $record->total_amount)
+                                        : 0.0)
+                                    ->format('"Rp "#,##0'),
                                 Column::make('status')
                                     ->heading('Status')
                                     ->formatStateUsing(fn (?string $state): string => match ($state) {
@@ -525,7 +824,32 @@ class InvoiceResource extends Resource
                                         'cancelled' => 'Dibatalkan',
                                         default => (string) $state,
                                     }),
-                            ]),
+                                Column::make('paid_date')
+                                    ->heading('Tanggal Lunas')
+                                    ->getStateUsing(fn (Invoice $record): string => $record->status === 'paid' && $record->updated_at
+                                        ? $record->updated_at->format('d-m-Y')
+                                        : '-'),
+                                Column::make('is_recurring')
+                                    ->heading('Recurring')
+                                    ->getStateUsing(fn (Invoice $record): string => $record->is_recurring ? 'Ya' : 'Tidak'),
+                                Column::make('bank_info')
+                                    ->heading('Rekening / Bank')
+                                    ->getStateUsing(function (Invoice $record): string {
+                                        $profile = $record->senderProfile;
+                                        if (! $profile) {
+                                            return '-';
+                                        }
+
+                                        $parts = array_filter([
+                                            $profile->bank_name,
+                                            $profile->bank_account_number,
+                                            $profile->bank_account_name ? "a/n {$profile->bank_account_name}" : null,
+                                        ]);
+
+                                        return $parts !== [] ? implode(' - ', $parts) : '-';
+                                    }),
+                            ])
+                            ->useTableQuery(),
                     ]),
             ])
             ->actions([
@@ -533,8 +857,13 @@ class InvoiceResource extends Resource
                     ->label('Preview PDF')
                     ->icon('heroicon-o-eye')
                     ->color('gray')
-                    ->url(fn (Invoice $record): string => route('invoices.pdf.preview', $record))
-                    ->openUrlInNewTab(),
+                    ->modalHeading(fn (Invoice $record): string => "Preview PDF — {$record->invoice_number}")
+                    ->modalWidth('5xl')
+                    ->modalSubmitAction(false)
+                    ->modalCancelActionLabel('Tutup')
+                    ->modalContent(fn (Invoice $record): HtmlString => new HtmlString(
+                        '<iframe src="' . e(route('invoices.pdf.preview', $record)) . '" style="width:100%; height:75vh; border:none;"></iframe>'
+                    )),
                 Tables\Actions\Action::make('print_a4')
                     ->label('Print A4')
                     ->icon('heroicon-o-printer')

@@ -26,7 +26,7 @@ class ListInvoices extends ListRecords
                 ->icon('heroicon-o-arrow-up-tray')
                 ->color('info')
                 ->modalHeading('Import Invoice dari CSV')
-                ->modalDescription('Unggah file .csv dengan kolom: invoice_number, client_name, billing_month, issue_date, due_date, currency, subtotal, dp_paid, total_amount, status, is_recurring, notes.')
+                ->modalDescription('Mendukung CSV flat multi-baris (1 baris = 1 item, dikelompokkan berdasarkan invoice_number). Kolom: invoice_number, client_name, template_type, billing_month, issue_date, due_date, currency, status, is_recurring, dp_paid, term_label, term_percentage, parent_invoice_number, notes, item_category, item_title, item_description, item_qty, item_unit_price. Kompatibel mundur jika kolom item dikosongkan.')
                 ->form([
                     Forms\Components\FileUpload::make('file')
                         ->label('File CSV')
@@ -99,51 +99,121 @@ class ListInvoices extends ListRecords
                 return strtolower($clean);
             }, $rawHeaders, array_keys($rawHeaders));
 
-            $count = 0;
+            $grouped = [];
 
-            DB::transaction(function () use ($handle, $headers, $senderProfileId, &$count): void {
-                while (($values = fgetcsv($handle)) !== false) {
-                    if ($values === [null] || $values === []) {
-                        continue;
+            while (($values = fgetcsv($handle)) !== false) {
+                if ($values === [null] || $values === []) {
+                    continue;
+                }
+
+                $row = [];
+                foreach ($headers as $idx => $key) {
+                    if ($key !== '') {
+                        $row[$key] = isset($values[$idx]) ? trim((string) $values[$idx]) : '';
                     }
+                }
 
-                    $row = [];
-                    foreach ($headers as $idx => $key) {
-                        if ($key !== '') {
-                            $row[$key] = isset($values[$idx]) ? trim((string) $values[$idx]) : '';
+                $invoiceNumber = $row['invoice_number'] ?? '';
+                if ($invoiceNumber === '') {
+                    continue;
+                }
+
+                if (! isset($grouped[$invoiceNumber])) {
+                    $grouped[$invoiceNumber] = [
+                        'meta' => $row,
+                        'items' => [],
+                    ];
+                } else {
+                    foreach ($row as $k => $v) {
+                        if (($grouped[$invoiceNumber]['meta'][$k] ?? '') === '' && $v !== '') {
+                            $grouped[$invoiceNumber]['meta'][$k] = $v;
                         }
                     }
+                }
 
-                    $invoiceNumber = $row['invoice_number'] ?? '';
+                $itemTitle = $row['item_title'] ?? '';
+                if ($itemTitle !== '') {
+                    $grouped[$invoiceNumber]['items'][] = [
+                        'category' => $this->normalizeItemCategory($row['item_category'] ?? ''),
+                        'title' => $itemTitle,
+                        'description' => ($row['item_description'] ?? '') !== '' ? $row['item_description'] : null,
+                        'period' => ($row['item_period'] ?? '') !== '' ? $row['item_period'] : null,
+                        'qty' => ($row['item_qty'] ?? '') !== '' ? max(0, InvoiceResource::parseMoney($row['item_qty'])) : 1.0,
+                        'unit_price' => InvoiceResource::parseMoney($row['item_unit_price'] ?? '0'),
+                    ];
+                }
+            }
+
+            if ($grouped === []) {
+                return 0;
+            }
+
+            $count = 0;
+
+            DB::transaction(function () use ($grouped, $senderProfileId, &$count): void {
+                $pendingParents = [];
+
+                foreach ($grouped as $invoiceNumber => $bundle) {
+                    $row = $bundle['meta'];
+                    $items = $bundle['items'];
+
                     $clientName = $row['client_name'] ?? '';
-                    if ($invoiceNumber === '' || $clientName === '') {
+                    if ($clientName === '') {
                         continue;
                     }
 
                     $client = Client::firstOrCreate(['name' => $clientName]);
 
-                    $subtotal = $this->parseNumber($row['subtotal'] ?? '0');
-                    $dpPaid = $this->parseNumber($row['dp_paid'] ?? '0');
-                    $totalAmount = ($row['total_amount'] ?? '') !== ''
-                        ? $this->parseNumber($row['total_amount'])
-                        : max(0, $subtotal - $dpPaid);
-
-                    $issueDate = $this->parseDate($row['issue_date'] ?? '') ?? now()->toDateString();
-                    $dueDate = $this->parseDate($row['due_date'] ?? '');
-
+                    $templateType = $this->normalizeTemplateType($row['template_type'] ?? '');
+                    $status = $this->normalizeStatus($row['status'] ?? '');
                     $currency = strtoupper($row['currency'] ?? '') ?: ($client->default_currency ?: 'IDR');
-                    $status = strtolower($row['status'] ?? '') ?: 'draft';
                     $isRecurring = in_array(
                         strtolower($row['is_recurring'] ?? ''),
                         ['1', 'true', 'yes', 'ya', 'recurring'],
                         true
                     );
 
-                    Invoice::updateOrCreate(
+                    $issueDate = $this->parseDate($row['issue_date'] ?? '') ?? now()->toDateString();
+                    $dueDate = $this->parseDate($row['due_date'] ?? '');
+
+                    $dpPaid = InvoiceResource::parseMoney($row['dp_paid'] ?? '0');
+                    $termLabel = ($row['term_label'] ?? '') !== '' ? $row['term_label'] : null;
+                    $termPercentage = ($row['term_percentage'] ?? '') !== ''
+                        ? InvoiceResource::parseMoney($row['term_percentage'])
+                        : null;
+
+                    if ($items !== []) {
+                        $subtotal = 0.0;
+                        foreach ($items as $idx => $item) {
+                            $amount = round($item['qty'] * $item['unit_price'], 2);
+                            $items[$idx]['amount'] = $amount;
+                            $subtotal += $amount;
+                        }
+                    } else {
+                        $subtotal = InvoiceResource::parseMoney($row['subtotal'] ?? '0');
+                    }
+
+                    $netBase = max(0, $subtotal - $dpPaid);
+
+                    if ($templateType === 'termin_dp') {
+                        $pct = ($termPercentage !== null && $termPercentage > 0 && $termPercentage <= 100)
+                            ? $termPercentage
+                            : 100.0;
+                        $totalAmount = min($netBase, round($subtotal * ($pct / 100), 2));
+                    } elseif ($items === [] && ($row['total_amount'] ?? '') !== '') {
+                        $totalAmount = InvoiceResource::parseMoney($row['total_amount']);
+                    } else {
+                        $totalAmount = $netBase;
+                    }
+
+                    $invoice = Invoice::updateOrCreate(
                         ['invoice_number' => $invoiceNumber],
                         [
                             'sender_profile_id' => $senderProfileId,
                             'client_id' => $client->id,
+                            'template_type' => $templateType,
+                            'term_label' => $termLabel,
+                            'term_percentage' => $termPercentage,
                             'billing_month' => ($row['billing_month'] ?? '') !== '' ? $row['billing_month'] : now()->format('Y-m'),
                             'issue_date' => $issueDate,
                             'due_date' => $dueDate,
@@ -157,7 +227,32 @@ class ListInvoices extends ListRecords
                         ]
                     );
 
+                    if ($items !== []) {
+                        $invoice->items()->delete();
+                        foreach ($items as $item) {
+                            $invoice->items()->create($item);
+                        }
+                    }
+
+                    $parentNumber = $row['parent_invoice_number'] ?? '';
+                    if ($parentNumber !== '') {
+                        $pendingParents[$invoice->id] = $parentNumber;
+                    }
+
                     $count++;
+                }
+
+                // Second pass: resolve parent_invoice_number -> parent_invoice_id
+                foreach ($pendingParents as $invoiceId => $parentNumber) {
+                    $parentId = Invoice::query()
+                        ->where('invoice_number', $parentNumber)
+                        ->value('id');
+
+                    if ($parentId && $parentId !== $invoiceId) {
+                        Invoice::query()
+                            ->whereKey($invoiceId)
+                            ->update(['parent_invoice_id' => $parentId]);
+                    }
                 }
             });
 
@@ -167,11 +262,36 @@ class ListInvoices extends ListRecords
         }
     }
 
-    protected function parseNumber(string $value): float
+    protected function normalizeTemplateType(string $value): string
     {
-        $normalized = str_replace(['Rp', '$', ' ', ','], '', $value);
+        $clean = strtolower(trim($value));
 
-        return is_numeric($normalized) ? (float) $normalized : 0.0;
+        return match ($clean) {
+            'retainer_addon', 'retainer', 'retainer + add-on' => 'retainer_addon',
+            'task_based', 'task', 'task-based' => 'task_based',
+            'termin_dp', 'termin', 'termin dp/pelunasan', 'dp' => 'termin_dp',
+            default => 'retainer_addon',
+        };
+    }
+
+    protected function normalizeItemCategory(string $value): string
+    {
+        $clean = strtolower(trim($value));
+
+        return match ($clean) {
+            'retainer' => 'retainer',
+            'addon', 'add_on', 'add-on' => 'addon',
+            default => 'main',
+        };
+    }
+
+    protected function normalizeStatus(string $value): string
+    {
+        $clean = strtolower(trim($value));
+
+        return in_array($clean, ['draft', 'sent', 'paid', 'overdue', 'cancelled'], true)
+            ? $clean
+            : 'draft';
     }
 
     protected function parseDate(string $value): ?string

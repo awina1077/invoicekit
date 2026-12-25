@@ -231,7 +231,7 @@ class ExpenseResource extends Resource
                     ->label('Export Excel')
                     ->exports([
                         ExcelExport::make()
-                            ->fromTable()
+                            ->useTableQuery()
                             ->withFilename(fn (): string => 'Laporan-Pengeluaran-' . now()->format('Y-m-d'))
                             ->withColumns([
                                 Column::make('recipient_name')->heading('Penerima'),
@@ -247,13 +247,16 @@ class ExpenseResource extends Resource
                                 Column::make('billing_month')->heading('Bulan Tagihan'),
                                 Column::make('base_salary')
                                     ->heading('Nominal Dasar')
-                                    ->formatStateUsing(fn ($state): string => 'Rp ' . number_format((float) $state, 0, ',', '.')),
+                                    ->getStateUsing(fn (Expense $record): float => (float) $record->base_salary)
+                                    ->format('"Rp "#,##0'),
                                 Column::make('additional_amount')
                                     ->heading('Tambahan')
-                                    ->formatStateUsing(fn ($state): string => 'Rp ' . number_format((float) $state, 0, ',', '.')),
+                                    ->getStateUsing(fn (Expense $record): float => (float) $record->additional_amount)
+                                    ->format('"Rp "#,##0'),
                                 Column::make('total_amount')
                                     ->heading('Total Pengeluaran')
-                                    ->formatStateUsing(fn ($state): string => 'Rp ' . number_format((float) $state, 0, ',', '.')),
+                                    ->getStateUsing(fn (Expense $record): float => (float) $record->total_amount)
+                                    ->format('"Rp "#,##0'),
                                 Column::make('status')
                                     ->heading('Status')
                                     ->formatStateUsing(fn (?string $state): string => match ($state) {
@@ -264,6 +267,9 @@ class ExpenseResource extends Resource
                                 Column::make('paid_at')
                                     ->heading('Tanggal Bayar')
                                     ->formatStateUsing(fn ($state): string => $state ? Carbon::parse($state)->format('d-m-Y') : '-'),
+                                Column::make('is_recurring')
+                                    ->heading('Recurring')
+                                    ->getStateUsing(fn (Expense $record): string => $record->is_recurring ? 'Ya' : 'Tidak'),
                             ]),
                     ]),
             ])

@@ -5,6 +5,7 @@ namespace App\Filament\Resources\InvoiceResource\Pages;
 use App\Filament\Resources\InvoiceResource;
 use Filament\Actions;
 use Filament\Resources\Pages\EditRecord;
+use Illuminate\Support\HtmlString;
 
 class EditInvoice extends EditRecord
 {
@@ -17,8 +18,13 @@ class EditInvoice extends EditRecord
                 ->label('Preview PDF')
                 ->icon('heroicon-o-eye')
                 ->color('gray')
-                ->url(fn (): string => route('invoices.pdf.preview', $this->record))
-                ->openUrlInNewTab(),
+                ->modalHeading(fn (): string => "Preview PDF — {$this->record->invoice_number}")
+                ->modalWidth('5xl')
+                ->modalSubmitAction(false)
+                ->modalCancelActionLabel('Tutup')
+                ->modalContent(fn (): HtmlString => new HtmlString(
+                    '<iframe src="' . e(route('invoices.pdf.preview', $this->record)) . '" style="width:100%; height:75vh; border:none;"></iframe>'
+                )),
             Actions\Action::make('print_a4')
                 ->label('Print A4')
                 ->icon('heroicon-o-printer')

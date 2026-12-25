@@ -5,35 +5,41 @@ namespace App\Filament\Widgets;
 use App\Models\Expense;
 use App\Models\Invoice;
 use App\Models\Project;
+use Filament\Widgets\Concerns\InteractsWithPageFilters;
 use Filament\Widgets\StatsOverviewWidget as BaseWidget;
 use Filament\Widgets\StatsOverviewWidget\Stat;
 
 class MonthlyFinanceOverview extends BaseWidget
 {
+    use InteractsWithPageFilters;
+
     protected static ?int $sort = 1;
 
     protected function getStats(): array
     {
-        $currentMonth = now()->format('Y-m');
+        $year = $this->filters['year'] ?? now()->format('Y');
+        $month = $this->filters['month'] ?? now()->format('m');
+        $selectedMonth = sprintf('%s-%02d', $year, (int) $month);
 
         $totalIncome = (float) Invoice::query()
-            ->where('billing_month', $currentMonth)
+            ->where('billing_month', $selectedMonth)
             ->where('status', 'paid')
             ->sum('total_amount');
 
         $totalExpense = (float) Expense::query()
-            ->where('billing_month', $currentMonth)
+            ->where('billing_month', $selectedMonth)
             ->where('status', 'paid')
             ->sum('total_amount');
 
         $netProfit = $totalIncome - $totalExpense;
 
         $outstanding = (float) Invoice::query()
+            ->where('billing_month', $selectedMonth)
             ->whereIn('status', ['sent', 'overdue'])
             ->sum('total_amount');
 
         $openInvoicesCount = Invoice::query()
-            ->where('billing_month', $currentMonth)
+            ->where('billing_month', $selectedMonth)
             ->whereIn('status', ['draft', 'sent', 'overdue'])
             ->count();
 
@@ -52,12 +58,12 @@ class MonthlyFinanceOverview extends BaseWidget
 
         return [
             Stat::make('Total Pemasukan', $formatIdr($totalIncome))
-                ->description("Bulan {$currentMonth} • {$openInvoicesCount} tagihan belum lunas")
+                ->description("Periode {$selectedMonth} • {$openInvoicesCount} tagihan belum lunas")
                 ->descriptionIcon('heroicon-m-arrow-trending-up')
                 ->color('success'),
 
             Stat::make('Outstanding (Sent)', $formatIdr($outstanding))
-                ->description('Menunggu pembayaran klien')
+                ->description("Menunggu pembayaran ({$selectedMonth})")
                 ->descriptionIcon('heroicon-m-clock')
                 ->color('info'),
 

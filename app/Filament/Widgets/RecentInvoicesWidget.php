@@ -7,11 +7,15 @@ use App\Models\Invoice;
 use Filament\Notifications\Notification;
 use Filament\Tables;
 use Filament\Tables\Table;
+use Filament\Widgets\Concerns\InteractsWithPageFilters;
 use Filament\Widgets\TableWidget as BaseWidget;
+use Illuminate\Support\HtmlString;
 
 class RecentInvoicesWidget extends BaseWidget
 {
-    protected static ?int $sort = 3;
+    use InteractsWithPageFilters;
+
+    protected static ?int $sort = 5;
 
     protected int|string|array $columnSpan = 'full';
 
@@ -19,13 +23,19 @@ class RecentInvoicesWidget extends BaseWidget
 
     public function table(Table $table): Table
     {
+        $year = $this->filters['year'] ?? now()->format('Y');
+        $month = $this->filters['month'] ?? now()->format('m');
+        $selectedMonth = sprintf('%s-%02d', $year, (int) $month);
+
         return $table
             ->query(
                 Invoice::query()
+                    ->where('billing_month', $selectedMonth)
                     ->with(['client', 'project'])
                     ->latest('id')
                     ->limit(6)
             )
+            ->emptyStateHeading("Belum ada invoice untuk periode {$selectedMonth}.")
             ->paginated(false)
             ->columns([
                 Tables\Columns\TextColumn::make('invoice_number')
@@ -63,8 +73,13 @@ class RecentInvoicesWidget extends BaseWidget
                     ->label('Preview PDF')
                     ->icon('heroicon-o-eye')
                     ->color('primary')
-                    ->url(fn (Invoice $record): string => route('invoices.pdf.preview', $record))
-                    ->openUrlInNewTab(),
+                    ->modalHeading(fn (Invoice $record): string => "Preview PDF — {$record->invoice_number}")
+                    ->modalWidth('5xl')
+                    ->modalSubmitAction(false)
+                    ->modalCancelActionLabel('Tutup')
+                    ->modalContent(fn (Invoice $record): HtmlString => new HtmlString(
+                        '<iframe src="' . e(route('invoices.pdf.preview', $record)) . '" style="width:100%; height:75vh; border:none;"></iframe>'
+                    )),
                 Tables\Actions\Action::make('edit')
                     ->label('Edit')
                     ->icon('heroicon-o-pencil-square')

@@ -29,6 +29,7 @@
 
         .text-right { text-align: right; }
         .text-center { text-align: center; }
+        .nowrap { white-space: nowrap; }
         .muted { color: #64748b; }
         .small { font-size: 10px; }
 
@@ -163,12 +164,17 @@
         }
 
         .summary-table {
-            width: 260px;
+            width: 320px;
             margin-left: auto;
         }
 
         .summary-table td {
             padding: 4px 0;
+        }
+
+        .summary-table td.text-right {
+            white-space: nowrap;
+            padding-left: 16px;
         }
 
         .dp-row td {
@@ -200,12 +206,12 @@
         }
 
         .footer-table td {
-            vertical-align: bottom;
+            vertical-align: top;
         }
 
         .signature-img {
             max-height: 58px;
-            max-width: 150px;
+            max-width: 180px;
         }
 
         .signature-space {
@@ -218,6 +224,7 @@
             font-weight: 700;
             color: #0f172a;
             text-align: center;
+            white-space: nowrap;
         }
 
         @if(!empty($isBrowserPrint))
@@ -330,9 +337,9 @@
         : ['retainer_addon' => 'Retainer + Add-on', 'task_based' => 'Task-based', 'termin_dp' => 'Termin DP / Pelunasan'];
     $templateLabel = $templateLabels[$templateType] ?? $templateType;
 
-    $retainerItems = $invoice->items->where('category', 'retainer');
-    $addonItems = $invoice->items->where('category', 'addon');
-    $mainItems = $invoice->items->whereNotIn('category', ['retainer', 'addon']);
+    $addonItems = $invoice->items->filter(fn ($item): bool => in_array(strtolower((string) $item->category), ['addon', 'add_on'], true));
+    $primaryItems = $invoice->items->filter(fn ($item): bool => in_array(strtolower((string) $item->category), ['retainer', 'main'], true) || blank($item->category));
+    $retainerItems = $primaryItems;
 @endphp
 
 <table class="header-table">
@@ -405,25 +412,32 @@
         <tr>
             @if($templateType === 'task_based')
                 <th style="width: 6%;" class="text-center">#</th>
-                <th style="width: 42%;">{{ $isEn ? 'Task / Description' : 'Tugas / Deskripsi' }}</th>
+                <th style="width: 38%;">{{ $isEn ? 'Task / Description' : 'Tugas / Deskripsi' }}</th>
+                <th style="width: 14%;">{{ $isEn ? 'Period' : 'Periode' }}</th>
+                <th style="width: 8%;" class="text-center">Qty</th>
+                <th style="width: 17%;" class="text-right nowrap">{{ $isEn ? 'Rate' : 'Harga' }}</th>
+                <th style="width: 17%;" class="text-right nowrap">{{ $isEn ? 'Amount' : 'Jumlah' }}</th>
             @elseif($templateType === 'termin_dp')
-                <th style="width: 48%;">{{ $isEn ? 'Milestone / Deliverable' : 'Termin / Deskripsi Pekerjaan' }}</th>
+                <th style="width: 54%;">{{ $isEn ? 'Milestone / Deliverable' : 'Termin / Deskripsi Pekerjaan' }}</th>
+                <th style="width: 8%;" class="text-center">Qty</th>
+                <th style="width: 19%;" class="text-right nowrap">{{ $isEn ? 'Rate' : 'Harga' }}</th>
+                <th style="width: 19%;" class="text-right nowrap">{{ $isEn ? 'Amount' : 'Jumlah' }}</th>
             @else
-                <th style="width: 48%;">{{ $isEn ? 'Description' : 'Deskripsi' }}</th>
+                <th style="width: 44%;">{{ $isEn ? 'Description' : 'Deskripsi' }}</th>
+                <th style="width: 14%;">{{ $isEn ? 'Period' : 'Periode' }}</th>
+                <th style="width: 8%;" class="text-center">Qty</th>
+                <th style="width: 17%;" class="text-right nowrap">{{ $isEn ? 'Rate' : 'Harga' }}</th>
+                <th style="width: 17%;" class="text-right nowrap">{{ $isEn ? 'Amount' : 'Jumlah' }}</th>
             @endif
-            <th style="width: 17%;">{{ $isEn ? 'Period' : 'Periode' }}</th>
-            <th style="width: 8%;" class="text-center">Qty</th>
-            <th style="width: 13%;" class="text-right">{{ $isEn ? 'Rate' : 'Harga' }}</th>
-            <th style="width: 14%;" class="text-right">{{ $isEn ? 'Amount' : 'Jumlah' }}</th>
         </tr>
     </thead>
     <tbody>
         @if($templateType === 'retainer_addon')
-            @if($retainerItems->isNotEmpty())
+            @if($primaryItems->isNotEmpty())
                 <tr class="group-header">
                     <td colspan="5" class="group-retainer">{{ $isEn ? 'Recurring Fees (Retainer)' : 'Biaya Rutin (Retainer)' }}</td>
                 </tr>
-                @foreach($retainerItems as $item)
+                @foreach($primaryItems as $item)
                     <tr>
                         <td class="item-cell">
                             <div class="item-title">{{ $item->title }}</div>
@@ -431,8 +445,8 @@
                         </td>
                         <td class="item-cell small muted">{{ $item->period ?: '-' }}</td>
                         <td class="item-cell text-center">{{ rtrim(rtrim(number_format((float) $item->qty, 2, '.', ''), '0'), '.') }}</td>
-                        <td class="item-cell text-right">{{ $formatMoney($item->unit_price) }}</td>
-                        <td class="item-cell text-right"><strong>{{ $formatMoney($item->amount) }}</strong></td>
+                        <td class="item-cell text-right nowrap">{{ $formatMoney($item->unit_price) }}</td>
+                        <td class="item-cell text-right nowrap"><strong>{{ $formatMoney($item->amount) }}</strong></td>
                     </tr>
                 @endforeach
             @endif
@@ -449,24 +463,40 @@
                         </td>
                         <td class="item-cell small muted">{{ $item->period ?: '-' }}</td>
                         <td class="item-cell text-center">{{ rtrim(rtrim(number_format((float) $item->qty, 2, '.', ''), '0'), '.') }}</td>
-                        <td class="item-cell text-right">{{ $formatMoney($item->unit_price) }}</td>
-                        <td class="item-cell text-right"><strong>{{ $formatMoney($item->amount) }}</strong></td>
+                        <td class="item-cell text-right nowrap">{{ $formatMoney($item->unit_price) }}</td>
+                        <td class="item-cell text-right nowrap"><strong>{{ $formatMoney($item->amount) }}</strong></td>
                     </tr>
                 @endforeach
             @endif
-
-            @foreach($mainItems as $item)
+        @elseif($templateType === 'termin_dp')
+            @foreach($invoice->items->where('category', '!=', 'addon') as $item)
                 <tr>
                     <td class="item-cell">
                         <div class="item-title">{{ $item->title }}</div>
                         @if($item->description)<div class="item-desc">{!! nl2br(e($item->description)) !!}</div>@endif
                     </td>
-                    <td class="item-cell small muted">{{ $item->period ?: '-' }}</td>
                     <td class="item-cell text-center">{{ rtrim(rtrim(number_format((float) $item->qty, 2, '.', ''), '0'), '.') }}</td>
-                    <td class="item-cell text-right">{{ $formatMoney($item->unit_price) }}</td>
-                    <td class="item-cell text-right"><strong>{{ $formatMoney($item->amount) }}</strong></td>
+                    <td class="item-cell text-right nowrap">{{ $formatMoney($item->unit_price) }}</td>
+                    <td class="item-cell text-right nowrap"><strong>{{ $formatMoney($item->amount) }}</strong></td>
                 </tr>
             @endforeach
+
+            @if($addonItems->isNotEmpty())
+                <tr class="group-header">
+                    <td colspan="4" class="group-addon">ADDITIONAL TASKS</td>
+                </tr>
+                @foreach($addonItems as $item)
+                    <tr>
+                        <td class="item-cell">
+                            <div class="item-title">{{ $item->title }}</div>
+                            @if($item->description)<div class="item-desc">{!! nl2br(e($item->description)) !!}</div>@endif
+                        </td>
+                        <td class="item-cell text-center">{{ rtrim(rtrim(number_format((float) $item->qty, 2, '.', ''), '0'), '.') }}</td>
+                        <td class="item-cell text-right nowrap">{{ $formatMoney($item->unit_price) }}</td>
+                        <td class="item-cell text-right nowrap"><strong>{{ $formatMoney($item->amount) }}</strong></td>
+                    </tr>
+                @endforeach
+            @endif
         @else
             @foreach($invoice->items as $idx => $item)
                 <tr>
@@ -479,15 +509,15 @@
                     </td>
                     <td class="item-cell small muted">{{ $item->period ?: '-' }}</td>
                     <td class="item-cell text-center">{{ rtrim(rtrim(number_format((float) $item->qty, 2, '.', ''), '0'), '.') }}</td>
-                    <td class="item-cell text-right">{{ $formatMoney($item->unit_price) }}</td>
-                    <td class="item-cell text-right"><strong>{{ $formatMoney($item->amount) }}</strong></td>
+                    <td class="item-cell text-right nowrap">{{ $formatMoney($item->unit_price) }}</td>
+                    <td class="item-cell text-right nowrap"><strong>{{ $formatMoney($item->amount) }}</strong></td>
                 </tr>
             @endforeach
         @endif
 
         @if($invoice->items->isEmpty())
             <tr>
-                <td colspan="{{ $templateType === 'task_based' ? 6 : 5 }}" class="item-cell text-center muted">{{ $isEn ? 'No items.' : 'Tidak ada item.' }}</td>
+                <td colspan="{{ $templateType === 'task_based' ? 6 : ($templateType === 'termin_dp' ? 4 : 5) }}" class="item-cell text-center muted">{{ $isEn ? 'No items.' : 'Tidak ada item.' }}</td>
             </tr>
         @endif
     </tbody>
@@ -495,20 +525,48 @@
 
 <div class="summary-wrap">
     <table class="summary-table">
-        @if($templateType === 'termin_dp' || (float) $invoice->dp_paid > 0)
+        @if($templateType === 'termin_dp')
+            @php
+                $terminLabel = trim($invoice->term_label ?: 'DP 50%');
+                $subtotalVal = (float) $invoice->subtotal;
+                $dpPaidVal = (float) $invoice->dp_paid;
+                $dueNowVal = (float) $invoice->total_amount;
+                $remainingVal = max(0, $subtotalVal - $dpPaidVal - $dueNowVal);
+            @endphp
             <tr>
-                <td class="muted">Subtotal</td>
-                <td class="text-right">{{ $formatMoney($invoice->subtotal) }}</td>
+                <td class="muted">{{ $isEn ? 'Subtotal' : 'Subtotal' }}</td>
+                <td class="text-right nowrap">{{ $formatMoney($subtotalVal) }}</td>
             </tr>
-            <tr class="dp-row">
-                <td>{{ $isEn ? 'Paid Previously (DP)' : 'Sudah Dibayar (DP)' }}</td>
-                <td class="text-right">- {{ $formatMoney($invoice->dp_paid) }}</td>
+            @if($dpPaidVal > 0)
+                <tr class="dp-row">
+                    <td>{{ $isEn ? 'Previously Paid' : 'Sudah Dibayar Sebelumnya' }}</td>
+                    <td class="text-right nowrap">- {{ $formatMoney($dpPaidVal) }}</td>
+                </tr>
+            @endif
+            <tr class="summary-total">
+                <td><strong>{{ $terminLabel }} ({{ $isEn ? 'Due Now' : 'Tagihan Saat Ini' }})</strong></td>
+                <td class="text-right nowrap"><strong>{{ $formatMoney($dueNowVal) }}</strong></td>
+            </tr>
+            <tr>
+                <td class="muted" style="padding-top: 6px;">{{ $isEn ? 'Remaining Balance' : 'Sisa Tagihan' }}</td>
+                <td class="text-right nowrap" style="padding-top: 6px;">{{ $formatMoney($remainingVal) }}</td>
+            </tr>
+        @else
+            @if((float) $invoice->dp_paid > 0)
+                <tr>
+                    <td class="muted">Subtotal</td>
+                    <td class="text-right nowrap">{{ $formatMoney($invoice->subtotal) }}</td>
+                </tr>
+                <tr class="dp-row">
+                    <td>{{ $isEn ? 'Previously Paid' : 'Sudah Dibayar Sebelumnya' }}</td>
+                    <td class="text-right nowrap">- {{ $formatMoney($invoice->dp_paid) }}</td>
+                </tr>
+            @endif
+            <tr class="summary-total">
+                <td>{{ $isEn ? 'Total Due' : 'Total Tagihan' }}</td>
+                <td class="text-right nowrap">{{ $formatMoney($invoice->total_amount) }}</td>
             </tr>
         @endif
-        <tr class="summary-total">
-            <td>{{ $templateType === 'termin_dp' ? ($isEn ? 'Balance Due' : 'Sisa Tagihan') : ($isEn ? 'Total Due' : 'Total Tagihan') }}</td>
-            <td class="text-right">{{ $formatMoney($invoice->total_amount) }}</td>
-        </tr>
     </table>
 </div>
 
@@ -520,7 +578,7 @@
 
 <table class="footer-table">
     <tr>
-        <td style="width: 60%;">
+        <td style="width: 48%; padding-right: 20px;">
             @if($invoice->senderProfile?->bank_name || $invoice->senderProfile?->bank_account_number)
                 <div class="section-label">{{ $isEn ? 'Payment Information' : 'Informasi Pembayaran' }}</div>
                 <div><strong>{{ $invoice->senderProfile->bank_name }}</strong></div>
@@ -532,8 +590,8 @@
                 @endif
             @endif
         </td>
-        <td style="width: 40%; text-align: right;">
-            <div style="width: 170px; margin-left: auto; text-align: center;">
+        <td style="width: 52%; text-align: right;">
+            <div style="width: 100%; text-align: center;">
                 <div class="muted small">{{ $isEn ? 'Best regards,' : 'Hormat kami,' }}</div>
                 <div class="signature-space" style="display: flex; align-items: center; justify-content: center;">
                     @if(!$invoice->privy_space && !empty($signatureDataUri))

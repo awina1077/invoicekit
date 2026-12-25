@@ -21,7 +21,10 @@ class InvoicePdfController extends Controller
     {
         [$pdf, $filename] = $this->buildPdf($invoice);
 
-        return $pdf->stream($filename);
+        return response($pdf->output(), 200, [
+            'Content-Type' => 'application/pdf',
+            'Content-Disposition' => 'inline; filename="' . $filename . '"',
+        ]);
     }
 
     public function printView(Invoice $invoice): View

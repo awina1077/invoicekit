@@ -18,6 +18,8 @@ class Invoice extends Model
         'project_id',
         'parent_invoice_id',
         'template_type',
+        'term_label',
+        'term_percentage',
         'billing_month',
         'issue_date',
         'due_date',
@@ -41,6 +43,7 @@ class Invoice extends Model
             'subtotal' => 'decimal:2',
             'dp_paid' => 'decimal:2',
             'total_amount' => 'decimal:2',
+            'term_percentage' => 'decimal:2',
             'is_recurring' => 'boolean',
             'privy_space' => 'boolean',
         ];
@@ -79,5 +82,45 @@ class Invoice extends Model
     public function expenses(): HasMany
     {
         return $this->hasMany(Expense::class);
+    }
+
+    /**
+     * Sum total_amount across this invoice and all of its parent_invoice_id ancestors.
+     */
+    public function getAccumulatedPaidInChain(): float
+    {
+        $total = 0.0;
+        $visited = [];
+        $current = $this;
+
+        while ($current && ! in_array($current->id, $visited, true)) {
+            $visited[] = $current->id;
+            $total += (float) $current->total_amount;
+
+            $parentId = $current->parent_invoice_id;
+            $current = $parentId ? static::query()->find($parentId) : null;
+        }
+
+        return $total;
+    }
+
+    /**
+     * Remaining balance of the project after subtracting all paid terms in the chain up to this invoice.
+     */
+    public function getProjectRemainingBalance(): float
+    {
+        return max(0, (float) $this->subtotal - $this->getAccumulatedPaidInChain());
+    }
+
+    /**
+     * Option label for parent_invoice_id select dropdown.
+     */
+    public function formatParentOptionLabel(): string
+    {
+        $clientName = trim((string) ($this->client?->name ?? 'Tanpa Klien'));
+        $termLabel = trim((string) ($this->term_label ?: 'Termin'));
+        $remaining = number_format($this->getProjectRemainingBalance(), 0, ',', '.');
+
+        return "{$this->invoice_number} | {$clientName} | {$termLabel} — Sisa: Rp {$remaining}";
     }
 }
