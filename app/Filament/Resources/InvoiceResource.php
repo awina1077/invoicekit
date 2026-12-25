@@ -362,6 +362,18 @@ class InvoiceResource extends Resource
                     ->preload(),
             ])
             ->actions([
+                Tables\Actions\Action::make('preview_pdf')
+                    ->label('Preview PDF')
+                    ->icon('heroicon-o-eye')
+                    ->color('gray')
+                    ->url(fn (Invoice $record): string => route('invoices.pdf.preview', $record))
+                    ->openUrlInNewTab(),
+                Tables\Actions\Action::make('download_pdf')
+                    ->label('Download PDF')
+                    ->icon('heroicon-o-arrow-down-tray')
+                    ->color('success')
+                    ->url(fn (Invoice $record): string => route('invoices.pdf.download', $record))
+                    ->openUrlInNewTab(),
                 Tables\Actions\EditAction::make(),
                 Tables\Actions\Action::make('duplicate')
                     ->label('Duplikat')
