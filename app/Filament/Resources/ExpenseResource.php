@@ -4,11 +4,16 @@ namespace App\Filament\Resources;
 
 use App\Filament\Resources\ExpenseResource\Pages;
 use App\Models\Expense;
+use Carbon\Carbon;
 use Filament\Forms;
 use Filament\Forms\Form;
 use Filament\Resources\Resource;
 use Filament\Tables;
 use Filament\Tables\Table;
+use pxlrbt\FilamentExcel\Actions\Tables\ExportAction;
+use pxlrbt\FilamentExcel\Actions\Tables\ExportBulkAction;
+use pxlrbt\FilamentExcel\Columns\Column;
+use pxlrbt\FilamentExcel\Exports\ExcelExport;
 
 class ExpenseResource extends Resource
 {
@@ -196,6 +201,14 @@ class ExpenseResource extends Resource
                     ->boolean(),
             ])
             ->filters([
+                Tables\Filters\SelectFilter::make('billing_month')
+                    ->label('Bulan Tagihan')
+                    ->options(fn (): array => Expense::query()
+                        ->select('billing_month')
+                        ->distinct()
+                        ->orderByDesc('billing_month')
+                        ->pluck('billing_month', 'billing_month')
+                        ->toArray()),
                 Tables\Filters\SelectFilter::make('category')
                     ->label('Kategori')
                     ->options([
@@ -213,12 +226,54 @@ class ExpenseResource extends Resource
                 Tables\Filters\TernaryFilter::make('is_recurring')
                     ->label('Pengeluaran Berulang'),
             ])
+            ->headerActions([
+                ExportAction::make()
+                    ->label('Export Excel')
+                    ->exports([
+                        ExcelExport::make()
+                            ->fromTable()
+                            ->withFilename(fn (): string => 'Laporan-Pengeluaran-' . now()->format('Y-m-d'))
+                            ->withColumns([
+                                Column::make('recipient_name')->heading('Penerima'),
+                                Column::make('category')
+                                    ->heading('Kategori')
+                                    ->formatStateUsing(fn (?string $state): string => match ($state) {
+                                        'salary' => 'Gaji Karyawan',
+                                        'freelance' => 'Freelance',
+                                        'vendor' => 'Vendor',
+                                        'operational' => 'Operasional',
+                                        default => (string) $state,
+                                    }),
+                                Column::make('billing_month')->heading('Bulan Tagihan'),
+                                Column::make('base_salary')
+                                    ->heading('Nominal Dasar')
+                                    ->formatStateUsing(fn ($state): string => 'Rp ' . number_format((float) $state, 0, ',', '.')),
+                                Column::make('additional_amount')
+                                    ->heading('Tambahan')
+                                    ->formatStateUsing(fn ($state): string => 'Rp ' . number_format((float) $state, 0, ',', '.')),
+                                Column::make('total_amount')
+                                    ->heading('Total Pengeluaran')
+                                    ->formatStateUsing(fn ($state): string => 'Rp ' . number_format((float) $state, 0, ',', '.')),
+                                Column::make('status')
+                                    ->heading('Status')
+                                    ->formatStateUsing(fn (?string $state): string => match ($state) {
+                                        'pending' => 'Menunggu',
+                                        'paid' => 'Sudah Dibayar',
+                                        default => (string) $state,
+                                    }),
+                                Column::make('paid_at')
+                                    ->heading('Tanggal Bayar')
+                                    ->formatStateUsing(fn ($state): string => $state ? Carbon::parse($state)->format('d-m-Y') : '-'),
+                            ]),
+                    ]),
+            ])
             ->actions([
                 Tables\Actions\EditAction::make(),
                 Tables\Actions\DeleteAction::make(),
             ])
             ->bulkActions([
                 Tables\Actions\BulkActionGroup::make([
+                    ExportBulkAction::make()->label('Export Terpilih'),
                     Tables\Actions\DeleteBulkAction::make(),
                 ]),
             ]);

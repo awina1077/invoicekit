@@ -1,0 +1,58 @@
+<?php
+
+namespace App\Filament\Widgets;
+
+use App\Models\Expense;
+use App\Models\Invoice;
+use Filament\Widgets\StatsOverviewWidget as BaseWidget;
+use Filament\Widgets\StatsOverviewWidget\Stat;
+
+class MonthlyFinanceOverview extends BaseWidget
+{
+    protected static ?int $sort = 1;
+
+    protected function getStats(): array
+    {
+        $currentMonth = now()->format('Y-m');
+
+        $totalIncome = (float) Invoice::query()
+            ->where('billing_month', $currentMonth)
+            ->where('status', 'paid')
+            ->sum('total_amount');
+
+        $totalExpense = (float) Expense::query()
+            ->where('billing_month', $currentMonth)
+            ->where('status', 'paid')
+            ->sum('total_amount');
+
+        $netProfit = $totalIncome - $totalExpense;
+
+        $openInvoicesCount = Invoice::query()
+            ->where('billing_month', $currentMonth)
+            ->whereIn('status', ['draft', 'sent', 'overdue'])
+            ->count();
+
+        $formatIdr = static function (float $amount): string {
+            $prefix = $amount < 0 ? '-Rp ' : 'Rp ';
+
+            return $prefix . number_format(abs($amount), 0, ',', '.');
+        };
+
+        return [
+            Stat::make('Total Pemasukan', $formatIdr($totalIncome))
+                ->description("Bulan {$currentMonth} • {$openInvoicesCount} tagihan belum lunas")
+                ->descriptionIcon('heroicon-m-arrow-trending-up')
+                ->color('success'),
+
+            Stat::make('Total Pengeluaran', $formatIdr($totalExpense))
+                ->description("Pengeluaran lunas bulan {$currentMonth}")
+                ->descriptionIcon('heroicon-m-arrow-trending-down')
+                ->color('danger'),
+
+            Stat::make('Net Profit Bulanan', $formatIdr($netProfit))
+                ->description("Pemasukan − Pengeluaran ({$currentMonth})")
+                ->descriptionIcon($netProfit >= 0 ? 'heroicon-m-banknotes' : 'heroicon-m-exclamation-triangle')
+                ->color($netProfit >= 0 ? 'primary' : 'warning'),
+        ];
+    }
+}

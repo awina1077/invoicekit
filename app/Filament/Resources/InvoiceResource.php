@@ -15,6 +15,10 @@ use Filament\Tables;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
+use pxlrbt\FilamentExcel\Actions\Tables\ExportAction;
+use pxlrbt\FilamentExcel\Actions\Tables\ExportBulkAction;
+use pxlrbt\FilamentExcel\Columns\Column;
+use pxlrbt\FilamentExcel\Exports\ExcelExport;
 
 class InvoiceResource extends Resource
 {
@@ -361,6 +365,47 @@ class InvoiceResource extends Resource
                     ->searchable()
                     ->preload(),
             ])
+            ->headerActions([
+                ExportAction::make()
+                    ->label('Export Excel')
+                    ->exports([
+                        ExcelExport::make()
+                            ->fromTable()
+                            ->withFilename(fn (): string => 'Laporan-Invoice-' . now()->format('Y-m-d'))
+                            ->withColumns([
+                                Column::make('invoice_number')->heading('No. Invoice'),
+                                Column::make('client.name')->heading('Klien'),
+                                Column::make('project.name')->heading('Proyek'),
+                                Column::make('billing_month')->heading('Bulan Tagihan'),
+                                Column::make('issue_date')
+                                    ->heading('Tanggal Terbit')
+                                    ->formatStateUsing(fn ($state): string => $state ? Carbon::parse($state)->format('d-m-Y') : '-'),
+                                Column::make('due_date')
+                                    ->heading('Jatuh Tempo')
+                                    ->formatStateUsing(fn ($state): string => $state ? Carbon::parse($state)->format('d-m-Y') : '-'),
+                                Column::make('currency')->heading('Mata Uang'),
+                                Column::make('subtotal')
+                                    ->heading('Subtotal')
+                                    ->formatStateUsing(fn ($state, Invoice $record): string => self::formatCurrencyForExport($state, $record->currency)),
+                                Column::make('dp_paid')
+                                    ->heading('DP Dibayar')
+                                    ->formatStateUsing(fn ($state, Invoice $record): string => self::formatCurrencyForExport($state, $record->currency)),
+                                Column::make('total_amount')
+                                    ->heading('Total Tagihan')
+                                    ->formatStateUsing(fn ($state, Invoice $record): string => self::formatCurrencyForExport($state, $record->currency)),
+                                Column::make('status')
+                                    ->heading('Status')
+                                    ->formatStateUsing(fn (?string $state): string => match ($state) {
+                                        'draft' => 'Draft',
+                                        'sent' => 'Terkirim',
+                                        'paid' => 'Lunas',
+                                        'overdue' => 'Jatuh Tempo',
+                                        'cancelled' => 'Dibatalkan',
+                                        default => (string) $state,
+                                    }),
+                            ]),
+                    ]),
+            ])
             ->actions([
                 Tables\Actions\Action::make('preview_pdf')
                     ->label('Preview PDF')
@@ -460,9 +505,21 @@ class InvoiceResource extends Resource
             ])
             ->bulkActions([
                 Tables\Actions\BulkActionGroup::make([
+                    ExportBulkAction::make()->label('Export Terpilih'),
                     Tables\Actions\DeleteBulkAction::make(),
                 ]),
             ]);
+    }
+
+    protected static function formatCurrencyForExport(mixed $amount, ?string $currency): string
+    {
+        $value = (float) $amount;
+
+        if ($currency === 'USD') {
+            return '$' . number_format($value, 2, '.', ',');
+        }
+
+        return 'Rp ' . number_format($value, 0, ',', '.');
     }
 
     public static function getRelations(): array
