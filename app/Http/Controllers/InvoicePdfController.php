@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Invoice;
 use Barryvdh\DomPDF\Facade\Pdf;
+use Illuminate\Contracts\View\View;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Storage;
 
@@ -21,6 +22,18 @@ class InvoicePdfController extends Controller
         [$pdf, $filename] = $this->buildPdf($invoice);
 
         return $pdf->stream($filename);
+    }
+
+    public function printView(Invoice $invoice): View
+    {
+        $invoice->load(['senderProfile', 'client', 'project', 'parentInvoice', 'items']);
+
+        return view('pdf.invoice', [
+            'invoice' => $invoice,
+            'logoDataUri' => $this->toDataUri($invoice->senderProfile?->logo_path),
+            'signatureDataUri' => $this->toDataUri($invoice->senderProfile?->signature_path),
+            'isBrowserPrint' => true,
+        ]);
     }
 
     /**

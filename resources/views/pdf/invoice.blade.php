@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="id">
+<html lang="{{ $invoice->lang === 'en' ? 'en' : 'id' }}">
 <head>
     <meta charset="UTF-8">
     <title>{{ $invoice->invoice_number }}</title>
@@ -17,7 +17,7 @@
             font-family: 'DejaVu Sans', sans-serif;
             font-size: 11px;
             line-height: 1.5;
-            color: #1f2937;
+            color: #0f172a;
             margin: 0;
             padding: 0;
         }
@@ -27,107 +27,86 @@
             border-collapse: collapse;
         }
 
-        .text-right {
-            text-align: right;
-        }
-
-        .text-center {
-            text-align: center;
-        }
-
-        .muted {
-            color: #6b7280;
-        }
-
-        .small {
-            font-size: 10px;
-        }
+        .text-right { text-align: right; }
+        .text-center { text-align: center; }
+        .muted { color: #64748b; }
+        .small { font-size: 10px; }
 
         .header-table {
-            margin-bottom: 24px;
-            border-bottom: 2px solid #e5e7eb;
-            padding-bottom: 16px;
+            border-bottom: 2px solid #0f172a;
+            margin-bottom: 22px;
         }
 
         .header-table td {
             vertical-align: top;
+            padding-bottom: 16px;
         }
 
         .logo {
-            max-height: 54px;
+            max-height: 52px;
             max-width: 180px;
             margin-bottom: 8px;
         }
 
         .sender-name {
-            font-size: 16px;
+            font-size: 18px;
             font-weight: 700;
-            color: #111827;
-            margin: 0 0 4px 0;
+            color: #0f172a;
+            margin: 0 0 3px 0;
         }
 
         .invoice-title {
-            font-size: 24px;
+            font-size: 26px;
             font-weight: 700;
-            color: #111827;
-            letter-spacing: 1px;
-            margin: 0 0 6px 0;
+            color: #0f172a;
+            letter-spacing: -0.5px;
+            margin: 0 0 4px 0;
         }
 
         .invoice-number {
-            font-size: 12px;
+            font-size: 12.5px;
             font-weight: 700;
-            color: #374151;
-            margin-bottom: 8px;
+            color: #334155;
+            margin-bottom: 6px;
         }
 
         .badge {
             display: inline-block;
-            padding: 3px 10px;
-            border-radius: 4px;
-            font-size: 10px;
+            padding: 2px 9px;
+            border-radius: 999px;
+            font-size: 9.5px;
             font-weight: 700;
             text-transform: uppercase;
-            margin-bottom: 10px;
+            margin-bottom: 8px;
         }
 
-        .badge-draft { background: #f3f4f6; color: #374151; }
+        .badge-draft { background: #f1f5f9; color: #334155; }
         .badge-sent { background: #dbeafe; color: #1d4ed8; }
         .badge-paid { background: #d1fae5; color: #065f46; }
         .badge-overdue { background: #fee2e2; color: #991b1b; }
         .badge-cancelled { background: #fef3c7; color: #92400e; }
-
-        .meta-table td {
-            padding: 2px 0;
-            font-size: 10.5px;
-        }
-
-        .meta-label {
-            color: #6b7280;
-            padding-right: 12px;
-        }
-
-        .bill-to-box {
-            background: #f9fafb;
-            border: 1px solid #e5e7eb;
-            border-radius: 6px;
-            padding: 12px 14px;
-            margin-bottom: 20px;
-        }
 
         .section-label {
             font-size: 9.5px;
             font-weight: 700;
             text-transform: uppercase;
             letter-spacing: 0.6px;
-            color: #6b7280;
+            color: #94a3b8;
             margin: 0 0 4px 0;
         }
 
+        .meta-grid {
+            margin-bottom: 22px;
+        }
+
+        .meta-grid td {
+            vertical-align: top;
+        }
+
         .client-name {
-            font-size: 13px;
+            font-size: 13.5px;
             font-weight: 700;
-            color: #111827;
+            color: #0f172a;
             margin: 0 0 2px 0;
         }
 
@@ -136,121 +115,229 @@
         }
 
         .items-table thead th {
-            background: #111827;
-            color: #ffffff;
-            font-size: 10px;
+            border-top: 1px solid #e2e8f0;
+            border-bottom: 1px solid #e2e8f0;
+            background: #f8fafc;
+            color: #64748b;
+            font-size: 9.5px;
             font-weight: 700;
             text-transform: uppercase;
-            letter-spacing: 0.4px;
-            padding: 9px 10px;
+            letter-spacing: 0.5px;
+            padding: 8px 8px;
             text-align: left;
         }
 
-        .items-table thead th.text-right {
-            text-align: right;
+        .items-table thead th.text-right { text-align: right; }
+        .items-table thead th.text-center { text-align: center; }
+
+        .group-header td {
+            padding: 12px 8px 4px 8px;
+            font-size: 9.5px;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.6px;
         }
 
-        .items-table thead th.text-center {
-            text-align: center;
-        }
+        .group-retainer { color: #64748b; }
+        .group-addon { color: #4f46e5; }
 
-        .items-table tbody td {
-            padding: 9px 10px;
-            border-bottom: 1px solid #e5e7eb;
+        .items-table tbody td.item-cell {
+            padding: 9px 8px;
+            border-bottom: 1px solid #f1f5f9;
             vertical-align: top;
-        }
-
-        .items-table tbody tr:nth-child(even) {
-            background: #f9fafb;
         }
 
         .item-title {
             font-weight: 700;
-            color: #111827;
+            color: #0f172a;
         }
 
         .item-desc {
-            color: #4b5563;
+            color: #64748b;
             font-size: 10px;
             margin-top: 2px;
         }
 
-        .bottom-table td {
-            vertical-align: top;
+        .summary-wrap {
+            margin-top: 16px;
         }
 
-        .bank-box {
-            background: #f9fafb;
-            border: 1px solid #e5e7eb;
-            border-radius: 6px;
-            padding: 10px 12px;
-            margin-bottom: 12px;
-        }
-
-        .notes-box {
-            margin-top: 8px;
+        .summary-table {
+            width: 260px;
+            margin-left: auto;
         }
 
         .summary-table td {
-            padding: 5px 0;
+            padding: 4px 0;
+        }
+
+        .dp-row td {
+            color: #047857;
+            font-weight: 600;
         }
 
         .summary-total td {
-            border-top: 2px solid #111827;
+            border-top: 2px solid #0f172a;
             padding-top: 8px;
-            margin-top: 4px;
-            font-size: 13px;
+            font-size: 13.5px;
             font-weight: 700;
-            color: #111827;
+            color: #0f172a;
         }
 
-        .signature-box {
-            margin-top: 24px;
-            text-align: right;
+        .notes-box {
+            margin-top: 22px;
+            padding: 10px 14px;
+            background: #f8fafc;
+            border-left: 4px solid #0f172a;
+            font-size: 10.5px;
+            color: #475569;
+        }
+
+        .footer-table {
+            margin-top: 32px;
+            padding-top: 16px;
+            border-top: 1px solid #e2e8f0;
+        }
+
+        .footer-table td {
+            vertical-align: bottom;
         }
 
         .signature-img {
-            max-height: 60px;
-            max-width: 160px;
-            margin: 6px 0;
+            max-height: 58px;
+            max-width: 150px;
+        }
+
+        .signature-space {
+            height: 64px;
         }
 
         .signature-name {
+            border-top: 1px solid #94a3b8;
+            padding-top: 5px;
             font-weight: 700;
-            color: #111827;
-            border-top: 1px solid #d1d5db;
-            display: inline-block;
-            padding-top: 4px;
-            min-width: 140px;
+            color: #0f172a;
             text-align: center;
         }
+
+        @if(!empty($isBrowserPrint))
+            body.browser-print {
+                background: #0f172a;
+                padding: 24px 16px 48px 16px;
+            }
+            .print-toolbar {
+                width: 210mm;
+                max-width: 100%;
+                margin: 0 auto 16px auto;
+                background: #1e293b;
+                color: #ffffff;
+                padding: 10px 16px;
+                border-radius: 12px;
+                display: flex;
+                align-items: center;
+                justify-content: space-between;
+                font-size: 12px;
+            }
+            .print-toolbar-actions {
+                display: flex;
+                gap: 8px;
+            }
+            .btn-print {
+                background: #4f46e5;
+                color: #ffffff;
+                border: none;
+                padding: 7px 14px;
+                border-radius: 8px;
+                font-weight: 600;
+                font-size: 12px;
+                cursor: pointer;
+                text-decoration: none;
+            }
+            .btn-download {
+                background: rgba(255, 255, 255, 0.12);
+                color: #ffffff;
+                padding: 7px 14px;
+                border-radius: 8px;
+                font-weight: 600;
+                font-size: 12px;
+                text-decoration: none;
+            }
+            .a4-container {
+                width: 210mm;
+                max-width: 100%;
+                min-height: 297mm;
+                margin: 0 auto;
+                background: #ffffff;
+                padding: 18mm;
+                border-radius: 6px;
+                box-shadow: 0 20px 45px -12px rgba(0, 0, 0, 0.45);
+            }
+            @media print {
+                body.browser-print {
+                    background: #ffffff !important;
+                    padding: 0 !important;
+                }
+                .no-print {
+                    display: none !important;
+                }
+                .a4-container {
+                    width: 100% !important;
+                    min-height: auto !important;
+                    padding: 0 !important;
+                    box-shadow: none !important;
+                    border-radius: 0 !important;
+                }
+            }
+        @endif
     </style>
 </head>
-<body>
+<body class="{{ !empty($isBrowserPrint) ? 'browser-print' : '' }}">
+@if(!empty($isBrowserPrint))
+    <div class="print-toolbar no-print">
+        <div>
+            <strong>{{ $invoice->invoice_number }}</strong>
+            <span style="color: #94a3b8; margin-left: 8px;">Pratinjau Dokumen A4</span>
+        </div>
+        <div class="print-toolbar-actions">
+            <button type="button" onclick="window.print()" class="btn-print">Print / Save PDF</button>
+            <a href="{{ route('invoices.pdf.download', $invoice) }}" class="btn-download">Download PDF</a>
+        </div>
+    </div>
+    <div class="a4-container">
+@endif
 @php
+    $isEn = $invoice->lang === 'en';
     $currency = $invoice->currency ?: 'IDR';
     $formatMoney = function ($value) use ($currency): string {
         $num = (float) $value;
         if ($currency === 'USD') {
             return '$' . number_format($num, 2, '.', ',');
         }
+
         return 'Rp ' . number_format($num, 0, ',', '.');
     };
 
-    $statusLabels = [
-        'draft' => 'Draft',
-        'sent' => 'Terkirim',
-        'paid' => 'Lunas',
-        'overdue' => 'Jatuh Tempo',
-        'cancelled' => 'Dibatalkan',
-    ];
+    $statusLabels = $isEn
+        ? ['draft' => 'Draft', 'sent' => 'Sent', 'paid' => 'Paid', 'overdue' => 'Overdue', 'cancelled' => 'Cancelled']
+        : ['draft' => 'Draft', 'sent' => 'Terkirim', 'paid' => 'Lunas', 'overdue' => 'Jatuh Tempo', 'cancelled' => 'Dibatalkan'];
+
     $statusLabel = $statusLabels[$invoice->status] ?? strtoupper($invoice->status);
     $statusClass = 'badge-' . ($invoice->status ?: 'draft');
+
+    $templateType = $invoice->template_type ?: 'retainer_addon';
+    $templateLabels = $isEn
+        ? ['retainer_addon' => 'Retainer + Add-on', 'task_based' => 'Task-based', 'termin_dp' => 'Milestone / Settlement']
+        : ['retainer_addon' => 'Retainer + Add-on', 'task_based' => 'Task-based', 'termin_dp' => 'Termin DP / Pelunasan'];
+    $templateLabel = $templateLabels[$templateType] ?? $templateType;
+
+    $retainerItems = $invoice->items->where('category', 'retainer');
+    $addonItems = $invoice->items->where('category', 'addon');
+    $mainItems = $invoice->items->whereNotIn('category', ['retainer', 'addon']);
 @endphp
 
 <table class="header-table">
     <tr>
-        <td style="width: 55%; padding-bottom: 14px;">
+        <td style="width: 58%;">
             @if(!empty($logoDataUri))
                 <img src="{{ $logoDataUri }}" alt="Logo" class="logo">
             @endif
@@ -258,154 +345,208 @@
             @if($invoice->senderProfile?->address)
                 <div class="muted small">{!! nl2br(e($invoice->senderProfile->address)) !!}</div>
             @endif
-            @if($invoice->senderProfile?->email)
-                <div class="muted small">Email: {{ $invoice->senderProfile->email }}</div>
-            @endif
-            @if($invoice->senderProfile?->phone)
-                <div class="muted small">Telp/WA: {{ $invoice->senderProfile->phone }}</div>
-            @endif
+            <div class="muted small">
+                @if($invoice->senderProfile?->email)
+                    {{ $invoice->senderProfile->email }}
+                @endif
+                @if($invoice->senderProfile?->email && $invoice->senderProfile?->phone)
+                    •
+                @endif
+                @if($invoice->senderProfile?->phone)
+                    {{ $invoice->senderProfile->phone }}
+                @endif
+            </div>
         </td>
-        <td style="width: 45%; text-align: right; padding-bottom: 14px;">
+        <td style="width: 42%; text-align: right;">
             <div class="invoice-title">INVOICE</div>
             <div class="invoice-number">{{ $invoice->invoice_number }}</div>
             <span class="badge {{ $statusClass }}">{{ $statusLabel }}</span>
-
-            <table class="meta-table">
-                <tr>
-                    <td class="meta-label text-right">Bulan Tagihan:</td>
-                    <td class="text-right"><strong>{{ $invoice->billing_month }}</strong></td>
-                </tr>
-                <tr>
-                    <td class="meta-label text-right">Tanggal Terbit:</td>
-                    <td class="text-right">{{ $invoice->issue_date?->format('d M Y') }}</td>
-                </tr>
-                @if($invoice->due_date)
-                    <tr>
-                        <td class="meta-label text-right">Jatuh Tempo:</td>
-                        <td class="text-right">{{ $invoice->due_date->format('d M Y') }}</td>
-                    </tr>
-                @endif
-            </table>
+            <div class="muted small" style="margin-bottom: 2px;">{{ $templateLabel }}</div>
+            <div class="muted small">
+                {{ $isEn ? 'Date' : 'Tanggal' }}: {{ $invoice->issue_date?->format('d M Y') }}
+            </div>
         </td>
     </tr>
 </table>
 
-<div class="bill-to-box">
-    <table style="width: 100%;">
-        <tr>
-            <td style="width: 60%; vertical-align: top;">
-                <div class="section-label">Ditagihkan Kepada</div>
-                <div class="client-name">{{ $invoice->client?->name }}</div>
-                @if($invoice->client?->pic_name)
-                    <div class="small">Attn: {{ $invoice->client->pic_name }}</div>
-                @endif
-                @if($invoice->client?->email)
-                    <div class="muted small">{{ $invoice->client->email }}</div>
-                @endif
-                @if($invoice->client?->address)
-                    <div class="muted small">{!! nl2br(e($invoice->client->address)) !!}</div>
-                @endif
-            </td>
-            <td style="width: 40%; vertical-align: top; text-align: right;">
-                @if($invoice->project)
-                    <div class="section-label">Proyek</div>
-                    <div style="font-weight: 700; color: #111827;">{{ $invoice->project->name }}</div>
-                @endif
-                @if($invoice->parentInvoice)
-                    <div class="section-label" style="margin-top: 8px;">Referensi DP</div>
-                    <div class="small">{{ $invoice->parentInvoice->invoice_number }}</div>
-                @endif
-            </td>
-        </tr>
-    </table>
-</div>
+<table class="meta-grid">
+    <tr>
+        <td style="width: 58%;">
+            <div class="section-label">{{ $isEn ? 'Billed To' : 'Ditagihkan Kepada' }}</div>
+            <div class="client-name">{{ $invoice->client?->name }}</div>
+            @if($invoice->client?->pic_name)
+                <div class="small">Attn: {{ $invoice->client->pic_name }}</div>
+            @endif
+            @if($invoice->client?->email)
+                <div class="muted small">{{ $invoice->client->email }}</div>
+            @endif
+            @if($invoice->client?->address)
+                <div class="muted small">{!! nl2br(e($invoice->client->address)) !!}</div>
+            @endif
+        </td>
+        <td style="width: 42%; text-align: right;">
+            <div class="section-label">{{ $isEn ? 'Details' : 'Rincian' }}</div>
+            <div><span class="muted">{{ $isEn ? 'Billing Month' : 'Bulan Tagihan' }}:</span> <strong>{{ $invoice->billing_month }}</strong></div>
+            @if($invoice->project)
+                <div><span class="muted">{{ $isEn ? 'Project' : 'Proyek' }}:</span> <strong>{{ $invoice->project->name }}</strong></div>
+            @endif
+            @if($invoice->due_date)
+                <div><span class="muted">{{ $isEn ? 'Due Date' : 'Jatuh Tempo' }}:</span> <strong>{{ $invoice->due_date->format('d M Y') }}</strong></div>
+            @endif
+            @if($invoice->parentInvoice)
+                <div><span class="muted">{{ $isEn ? 'DP Reference' : 'Ref. DP' }}:</span> <strong>{{ $invoice->parentInvoice->invoice_number }}</strong></div>
+            @endif
+        </td>
+    </tr>
+</table>
 
 <table class="items-table">
     <thead>
         <tr>
-            <th style="width: 5%;" class="text-center">#</th>
-            <th style="width: 41%;">Deskripsi Item</th>
-            <th style="width: 14%;">Periode</th>
-            <th style="width: 10%;" class="text-center">Qty</th>
-            <th style="width: 15%;" class="text-right">Harga Satuan</th>
-            <th style="width: 15%;" class="text-right">Jumlah</th>
+            @if($templateType === 'task_based')
+                <th style="width: 6%;" class="text-center">#</th>
+                <th style="width: 42%;">{{ $isEn ? 'Task / Description' : 'Tugas / Deskripsi' }}</th>
+            @elseif($templateType === 'termin_dp')
+                <th style="width: 48%;">{{ $isEn ? 'Milestone / Deliverable' : 'Termin / Deskripsi Pekerjaan' }}</th>
+            @else
+                <th style="width: 48%;">{{ $isEn ? 'Description' : 'Deskripsi' }}</th>
+            @endif
+            <th style="width: 17%;">{{ $isEn ? 'Period' : 'Periode' }}</th>
+            <th style="width: 8%;" class="text-center">Qty</th>
+            <th style="width: 13%;" class="text-right">{{ $isEn ? 'Rate' : 'Harga' }}</th>
+            <th style="width: 14%;" class="text-right">{{ $isEn ? 'Amount' : 'Jumlah' }}</th>
         </tr>
     </thead>
     <tbody>
-        @forelse($invoice->items as $index => $item)
-            <tr>
-                <td class="text-center muted">{{ $index + 1 }}</td>
-                <td>
-                    <div class="item-title">{{ $item->title }}</div>
-                    @if($item->description)
-                        <div class="item-desc">{!! nl2br(e($item->description)) !!}</div>
+        @if($templateType === 'retainer_addon')
+            @if($retainerItems->isNotEmpty())
+                <tr class="group-header">
+                    <td colspan="5" class="group-retainer">{{ $isEn ? 'Recurring Fees (Retainer)' : 'Biaya Rutin (Retainer)' }}</td>
+                </tr>
+                @foreach($retainerItems as $item)
+                    <tr>
+                        <td class="item-cell">
+                            <div class="item-title">{{ $item->title }}</div>
+                            @if($item->description)<div class="item-desc">{!! nl2br(e($item->description)) !!}</div>@endif
+                        </td>
+                        <td class="item-cell small muted">{{ $item->period ?: '-' }}</td>
+                        <td class="item-cell text-center">{{ rtrim(rtrim(number_format((float) $item->qty, 2, '.', ''), '0'), '.') }}</td>
+                        <td class="item-cell text-right">{{ $formatMoney($item->unit_price) }}</td>
+                        <td class="item-cell text-right"><strong>{{ $formatMoney($item->amount) }}</strong></td>
+                    </tr>
+                @endforeach
+            @endif
+
+            @if($addonItems->isNotEmpty())
+                <tr class="group-header">
+                    <td colspan="5" class="group-addon">{{ $isEn ? 'Additional Fees (Add-on)' : 'Biaya Tambahan (Add-on)' }}</td>
+                </tr>
+                @foreach($addonItems as $item)
+                    <tr>
+                        <td class="item-cell">
+                            <div class="item-title">{{ $item->title }}</div>
+                            @if($item->description)<div class="item-desc">{!! nl2br(e($item->description)) !!}</div>@endif
+                        </td>
+                        <td class="item-cell small muted">{{ $item->period ?: '-' }}</td>
+                        <td class="item-cell text-center">{{ rtrim(rtrim(number_format((float) $item->qty, 2, '.', ''), '0'), '.') }}</td>
+                        <td class="item-cell text-right">{{ $formatMoney($item->unit_price) }}</td>
+                        <td class="item-cell text-right"><strong>{{ $formatMoney($item->amount) }}</strong></td>
+                    </tr>
+                @endforeach
+            @endif
+
+            @foreach($mainItems as $item)
+                <tr>
+                    <td class="item-cell">
+                        <div class="item-title">{{ $item->title }}</div>
+                        @if($item->description)<div class="item-desc">{!! nl2br(e($item->description)) !!}</div>@endif
+                    </td>
+                    <td class="item-cell small muted">{{ $item->period ?: '-' }}</td>
+                    <td class="item-cell text-center">{{ rtrim(rtrim(number_format((float) $item->qty, 2, '.', ''), '0'), '.') }}</td>
+                    <td class="item-cell text-right">{{ $formatMoney($item->unit_price) }}</td>
+                    <td class="item-cell text-right"><strong>{{ $formatMoney($item->amount) }}</strong></td>
+                </tr>
+            @endforeach
+        @else
+            @foreach($invoice->items as $idx => $item)
+                <tr>
+                    @if($templateType === 'task_based')
+                        <td class="item-cell text-center muted">{{ $idx + 1 }}</td>
                     @endif
-                </td>
-                <td class="small muted">{{ $item->period ?: '-' }}</td>
-                <td class="text-center">{{ rtrim(rtrim(number_format((float) $item->qty, 2, '.', ''), '0'), '.') }}</td>
-                <td class="text-right">{{ $formatMoney($item->unit_price) }}</td>
-                <td class="text-right"><strong>{{ $formatMoney($item->amount) }}</strong></td>
-            </tr>
-        @empty
+                    <td class="item-cell">
+                        <div class="item-title">{{ $item->title }}</div>
+                        @if($item->description)<div class="item-desc">{!! nl2br(e($item->description)) !!}</div>@endif
+                    </td>
+                    <td class="item-cell small muted">{{ $item->period ?: '-' }}</td>
+                    <td class="item-cell text-center">{{ rtrim(rtrim(number_format((float) $item->qty, 2, '.', ''), '0'), '.') }}</td>
+                    <td class="item-cell text-right">{{ $formatMoney($item->unit_price) }}</td>
+                    <td class="item-cell text-right"><strong>{{ $formatMoney($item->amount) }}</strong></td>
+                </tr>
+            @endforeach
+        @endif
+
+        @if($invoice->items->isEmpty())
             <tr>
-                <td colspan="6" class="text-center muted">Tidak ada item.</td>
+                <td colspan="{{ $templateType === 'task_based' ? 6 : 5 }}" class="item-cell text-center muted">{{ $isEn ? 'No items.' : 'Tidak ada item.' }}</td>
             </tr>
-        @endforelse
+        @endif
     </tbody>
 </table>
 
-<table class="bottom-table">
-    <tr>
-        <td style="width: 54%; padding-right: 20px;">
-            @if($invoice->senderProfile?->bank_name || $invoice->senderProfile?->bank_account_number)
-                <div class="bank-box">
-                    <div class="section-label">Informasi Pembayaran</div>
-                    @if($invoice->senderProfile->bank_name)
-                        <div><strong>Bank:</strong> {{ $invoice->senderProfile->bank_name }}</div>
-                    @endif
-                    @if($invoice->senderProfile->bank_account_number)
-                        <div><strong>No. Rekening:</strong> {{ $invoice->senderProfile->bank_account_number }}</div>
-                    @endif
-                    @if($invoice->senderProfile->bank_account_name)
-                        <div><strong>Atas Nama:</strong> {{ $invoice->senderProfile->bank_account_name }}</div>
-                    @endif
-                </div>
-            @endif
+<div class="summary-wrap">
+    <table class="summary-table">
+        @if($templateType === 'termin_dp' || (float) $invoice->dp_paid > 0)
+            <tr>
+                <td class="muted">Subtotal</td>
+                <td class="text-right">{{ $formatMoney($invoice->subtotal) }}</td>
+            </tr>
+            <tr class="dp-row">
+                <td>{{ $isEn ? 'Paid Previously (DP)' : 'Sudah Dibayar (DP)' }}</td>
+                <td class="text-right">- {{ $formatMoney($invoice->dp_paid) }}</td>
+            </tr>
+        @endif
+        <tr class="summary-total">
+            <td>{{ $templateType === 'termin_dp' ? ($isEn ? 'Balance Due' : 'Sisa Tagihan') : ($isEn ? 'Total Due' : 'Total Tagihan') }}</td>
+            <td class="text-right">{{ $formatMoney($invoice->total_amount) }}</td>
+        </tr>
+    </table>
+</div>
 
-            @if($invoice->notes)
-                <div class="notes-box">
-                    <div class="section-label">Catatan</div>
-                    <div class="small muted">{!! nl2br(e($invoice->notes)) !!}</div>
-                </div>
+@if($invoice->notes)
+    <div class="notes-box">
+        <strong>{{ $isEn ? 'Notes' : 'Catatan' }}:</strong> {!! nl2br(e($invoice->notes)) !!}
+    </div>
+@endif
+
+<table class="footer-table">
+    <tr>
+        <td style="width: 60%;">
+            @if($invoice->senderProfile?->bank_name || $invoice->senderProfile?->bank_account_number)
+                <div class="section-label">{{ $isEn ? 'Payment Information' : 'Informasi Pembayaran' }}</div>
+                <div><strong>{{ $invoice->senderProfile->bank_name }}</strong></div>
+                @if($invoice->senderProfile->bank_account_number)
+                    <div>{{ $invoice->senderProfile->bank_account_number }}</div>
+                @endif
+                @if($invoice->senderProfile->bank_account_name)
+                    <div class="muted">{{ $isEn ? 'a/c' : 'a/n' }} {{ $invoice->senderProfile->bank_account_name }}</div>
+                @endif
             @endif
         </td>
-        <td style="width: 46%;">
-            <table class="summary-table">
-                <tr>
-                    <td class="muted">Subtotal</td>
-                    <td class="text-right">{{ $formatMoney($invoice->subtotal) }}</td>
-                </tr>
-                @if((float) $invoice->dp_paid > 0)
-                    <tr>
-                        <td class="muted">DP Sudah Dibayar</td>
-                        <td class="text-right">- {{ $formatMoney($invoice->dp_paid) }}</td>
-                    </tr>
-                @endif
-                <tr class="summary-total">
-                    <td>Total Tagihan</td>
-                    <td class="text-right">{{ $formatMoney($invoice->total_amount) }}</td>
-                </tr>
-            </table>
-
-            @if(!empty($signatureDataUri))
-                <div class="signature-box">
-                    <div class="small muted">Hormat kami,</div>
-                    <div><img src="{{ $signatureDataUri }}" alt="Tanda Tangan" class="signature-img"></div>
-                    <div class="signature-name">{{ $invoice->senderProfile?->name }}</div>
+        <td style="width: 40%; text-align: right;">
+            <div style="width: 170px; margin-left: auto; text-align: center;">
+                <div class="muted small">{{ $isEn ? 'Best regards,' : 'Hormat kami,' }}</div>
+                <div class="signature-space" style="display: flex; align-items: center; justify-content: center;">
+                    @if(!$invoice->privy_space && !empty($signatureDataUri))
+                        <img src="{{ $signatureDataUri }}" alt="Signature" class="signature-img" style="margin-top: 4px;">
+                    @endif
                 </div>
-            @endif
+                <div class="signature-name">{{ $invoice->senderProfile?->name }}</div>
+            </div>
         </td>
     </tr>
 </table>
+@if(!empty($isBrowserPrint))
+    </div>
+@endif
 </body>
 </html>

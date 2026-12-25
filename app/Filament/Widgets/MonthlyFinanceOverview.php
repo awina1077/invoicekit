@@ -4,6 +4,7 @@ namespace App\Filament\Widgets;
 
 use App\Models\Expense;
 use App\Models\Invoice;
+use App\Models\Project;
 use Filament\Widgets\StatsOverviewWidget as BaseWidget;
 use Filament\Widgets\StatsOverviewWidget\Stat;
 
@@ -27,10 +28,21 @@ class MonthlyFinanceOverview extends BaseWidget
 
         $netProfit = $totalIncome - $totalExpense;
 
+        $outstanding = (float) Invoice::query()
+            ->whereIn('status', ['sent', 'overdue'])
+            ->sum('total_amount');
+
         $openInvoicesCount = Invoice::query()
             ->where('billing_month', $currentMonth)
             ->whereIn('status', ['draft', 'sent', 'overdue'])
             ->count();
+
+        $unbilledPipeline = (float) Project::query()
+            ->where('type', 'one_off')
+            ->where('status', 'active')
+            ->withSum(['invoices as paid_sum' => fn ($q) => $q->where('status', 'paid')], 'total_amount')
+            ->get()
+            ->sum(fn (Project $p): float => max(0, (float) ($p->contract_value ?? 0) - (float) ($p->paid_sum ?? 0)));
 
         $formatIdr = static function (float $amount): string {
             $prefix = $amount < 0 ? '-Rp ' : 'Rp ';
@@ -44,13 +56,18 @@ class MonthlyFinanceOverview extends BaseWidget
                 ->descriptionIcon('heroicon-m-arrow-trending-up')
                 ->color('success'),
 
-            Stat::make('Total Pengeluaran', $formatIdr($totalExpense))
-                ->description("Pengeluaran lunas bulan {$currentMonth}")
-                ->descriptionIcon('heroicon-m-arrow-trending-down')
-                ->color('danger'),
+            Stat::make('Outstanding (Sent)', $formatIdr($outstanding))
+                ->description('Menunggu pembayaran klien')
+                ->descriptionIcon('heroicon-m-clock')
+                ->color('info'),
+
+            Stat::make('Unbilled Pipeline', $formatIdr($unbilledPipeline))
+                ->description('Sisa kontrak proyek one-off aktif')
+                ->descriptionIcon('heroicon-m-briefcase')
+                ->color('primary'),
 
             Stat::make('Net Profit Bulanan', $formatIdr($netProfit))
-                ->description("Pemasukan − Pengeluaran ({$currentMonth})")
+                ->description("Pengeluaran lunas: {$formatIdr($totalExpense)}")
                 ->descriptionIcon($netProfit >= 0 ? 'heroicon-m-banknotes' : 'heroicon-m-exclamation-triangle')
                 ->color($netProfit >= 0 ? 'primary' : 'warning'),
         ];

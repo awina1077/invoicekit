@@ -97,6 +97,30 @@ class ProjectResource extends Resource
                     ->label('Nilai Kontrak')
                     ->money('IDR')
                     ->sortable(),
+                Tables\Columns\TextColumn::make('paid_total')
+                    ->label('Sudah Dibayar')
+                    ->state(fn (Project $record): string => 'Rp ' . number_format((float) $record->invoices()->where('status', 'paid')->sum('total_amount'), 0, ',', '.')),
+                Tables\Columns\TextColumn::make('remaining_unbilled')
+                    ->label('Sisa Unbilled')
+                    ->state(function (Project $record): string {
+                        $paid = (float) $record->invoices()->where('status', 'paid')->sum('total_amount');
+                        $remaining = max(0, (float) ($record->contract_value ?? 0) - $paid);
+
+                        return 'Rp ' . number_format($remaining, 0, ',', '.');
+                    }),
+                Tables\Columns\TextColumn::make('payment_progress')
+                    ->label('Progres')
+                    ->badge()
+                    ->color('primary')
+                    ->state(function (Project $record): string {
+                        $cv = (float) ($record->contract_value ?? 0);
+                        if ($cv <= 0) {
+                            return '0%';
+                        }
+                        $paid = (float) $record->invoices()->where('status', 'paid')->sum('total_amount');
+
+                        return min(100, (int) round(($paid / $cv) * 100)) . '%';
+                    }),
                 Tables\Columns\TextColumn::make('status')
                     ->label('Status')
                     ->badge()

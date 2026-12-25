@@ -17,14 +17,18 @@ class Invoice extends Model
         'client_id',
         'project_id',
         'parent_invoice_id',
+        'template_type',
         'billing_month',
         'issue_date',
         'due_date',
         'currency',
+        'lang',
         'subtotal',
         'dp_paid',
         'total_amount',
         'status',
+        'is_recurring',
+        'privy_space',
         'notes',
         'pdf_path',
     ];
@@ -37,6 +41,8 @@ class Invoice extends Model
             'subtotal' => 'decimal:2',
             'dp_paid' => 'decimal:2',
             'total_amount' => 'decimal:2',
+            'is_recurring' => 'boolean',
+            'privy_space' => 'boolean',
         ];
     }
 
