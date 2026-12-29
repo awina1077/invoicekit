@@ -10,13 +10,35 @@ use Carbon\Carbon;
 use Filament\Actions;
 use Filament\Forms;
 use Filament\Notifications\Notification;
+use Filament\Resources\Components\Tab;
 use Filament\Resources\Pages\ListRecords;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 
 class ListInvoices extends ListRecords
 {
     protected static string $resource = InvoiceResource::class;
+
+    public function getTabs(): array
+    {
+        return [
+            'all' => Tab::make('Semua')
+                ->badge(fn (): int => Invoice::query()->count()),
+            'draft' => Tab::make('Draft')
+                ->modifyQueryUsing(fn (Builder $query): Builder => $query->where('status', 'draft'))
+                ->badge(fn (): int => Invoice::query()->where('status', 'draft')->count())
+                ->badgeColor('gray'),
+            'sent' => Tab::make('Terkirim')
+                ->modifyQueryUsing(fn (Builder $query): Builder => $query->where('status', 'sent'))
+                ->badge(fn (): int => Invoice::query()->where('status', 'sent')->count())
+                ->badgeColor('info'),
+            'paid' => Tab::make('Lunas')
+                ->modifyQueryUsing(fn (Builder $query): Builder => $query->where('status', 'paid'))
+                ->badge(fn (): int => Invoice::query()->where('status', 'paid')->count())
+                ->badgeColor('success'),
+        ];
+    }
 
     protected function getHeaderActions(): array
     {

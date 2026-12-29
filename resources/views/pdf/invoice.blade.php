@@ -308,6 +308,7 @@
         <div class="print-toolbar-actions">
             <button type="button" onclick="window.print()" class="btn-print">Print / Save PDF</button>
             <a href="{{ route('invoices.pdf.download', $invoice) }}" class="btn-download">Download PDF</a>
+            <button type="button" id="btn-download-png" onclick="downloadInvoicePng()" class="btn-download" style="background: #10b981; color: #ffffff; border: none; cursor: pointer;">Download Image (PNG)</button>
         </div>
     </div>
     <div class="a4-container">
@@ -605,6 +606,56 @@
 </table>
 @if(!empty($isBrowserPrint))
     </div>
+    @php
+        $pngClient = trim(str_replace(['/', '\\'], '-', $invoice->client?->name ?? 'Client'));
+        $pngMonth = trim(str_replace(['/', '\\'], '-', $invoice->billing_month ?: now()->format('Y-m')));
+        $pngNumber = trim(str_replace(['/', '\\'], '-', $invoice->invoice_number ?? 'INV'));
+        $pngFilename = "Invoice - {$pngClient} - {$pngMonth} - {$pngNumber}.png";
+    @endphp
+    <script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
+    <script>
+        async function downloadInvoicePng() {
+            const btn = document.getElementById('btn-download-png');
+            const target = document.querySelector('.a4-container');
+            if (!target || typeof html2canvas === 'undefined') {
+                return;
+            }
+
+            const originalText = btn ? btn.textContent : '';
+            if (btn) {
+                btn.disabled = true;
+                btn.textContent = 'Membuat PNG...';
+            }
+
+            try {
+                const canvas = await html2canvas(target, {
+                    scale: 2,
+                    backgroundColor: '#ffffff',
+                    useCORS: true,
+                    logging: false,
+                });
+
+                const link = document.createElement('a');
+                link.download = @js($pngFilename);
+                link.href = canvas.toDataURL('image/png');
+                document.body.appendChild(link);
+                link.click();
+                document.body.removeChild(link);
+            } finally {
+                if (btn) {
+                    btn.disabled = false;
+                    btn.textContent = originalText;
+                }
+            }
+        }
+
+        window.addEventListener('load', () => {
+            const params = new URLSearchParams(window.location.search);
+            if (params.get('download') === 'png') {
+                setTimeout(() => downloadInvoicePng(), 250);
+            }
+        });
+    </script>
 @endif
 </body>
 </html>

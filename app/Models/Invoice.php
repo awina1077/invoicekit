@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -33,6 +34,7 @@ class Invoice extends Model
         'privy_space',
         'notes',
         'pdf_path',
+        'email_drafted_at',
     ];
 
     protected function casts(): array
@@ -46,7 +48,17 @@ class Invoice extends Model
             'term_percentage' => 'decimal:2',
             'is_recurring' => 'boolean',
             'privy_space' => 'boolean',
+            'email_drafted_at' => 'datetime',
         ];
+    }
+
+    protected static function booted(): void
+    {
+        static::saving(function (Invoice $invoice): void {
+            if ($invoice->issue_date && (blank($invoice->billing_month) || $invoice->isDirty('issue_date'))) {
+                $invoice->billing_month = Carbon::parse($invoice->issue_date)->format('Y-m');
+            }
+        });
     }
 
     public function senderProfile(): BelongsTo

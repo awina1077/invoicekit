@@ -11,14 +11,18 @@ class RecurringSchedule extends Model
     use HasFactory;
 
     protected $fillable = [
+        'source_invoice_id',
         'sender_profile_id',
         'client_id',
         'project_id',
+        'template_type',
+        'currency',
         'billing_day',
         'duration_type',
         'total_cycles',
         'completed_cycles',
         'default_items',
+        'notes',
         'is_active',
     ];
 
@@ -31,6 +35,11 @@ class RecurringSchedule extends Model
             'default_items' => 'array',
             'is_active' => 'boolean',
         ];
+    }
+
+    public function sourceInvoice(): BelongsTo
+    {
+        return $this->belongsTo(Invoice::class, 'source_invoice_id');
     }
 
     public function senderProfile(): BelongsTo

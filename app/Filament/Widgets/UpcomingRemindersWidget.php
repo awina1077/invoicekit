@@ -3,6 +3,7 @@
 namespace App\Filament\Widgets;
 
 use App\Filament\Resources\InvoiceResource;
+use App\Mail\RecurringInvoiceDraftReminder;
 use App\Models\Invoice;
 use App\Models\RecurringSchedule;
 use Filament\Notifications\Notification;
@@ -10,6 +11,8 @@ use Filament\Tables;
 use Filament\Tables\Table;
 use Filament\Widgets\TableWidget as BaseWidget;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Mail;
 
 class UpcomingRemindersWidget extends BaseWidget
 {
@@ -25,7 +28,7 @@ class UpcomingRemindersWidget extends BaseWidget
             ->query(
                 RecurringSchedule::query()
                     ->where('is_active', true)
-                    ->with(['client', 'project', 'senderProfile'])
+                    ->with(['client', 'senderProfile'])
                     ->orderBy('billing_day')
             )
             ->paginated(false)
@@ -33,9 +36,6 @@ class UpcomingRemindersWidget extends BaseWidget
                 Tables\Columns\TextColumn::make('client.name')
                     ->label('Klien')
                     ->weight('bold'),
-                Tables\Columns\TextColumn::make('project.name')
-                    ->label('Proyek')
-                    ->placeholder('—'),
                 Tables\Columns\TextColumn::make('billing_day')
                     ->label('Tanggal Tagih')
                     ->formatStateUsing(fn (int $state): string => "Tgl {$state}"),
@@ -95,18 +95,17 @@ class UpcomingRemindersWidget extends BaseWidget
                                 'invoice_number' => $invoiceNumber,
                                 'sender_profile_id' => $record->sender_profile_id,
                                 'client_id' => $record->client_id,
-                                'project_id' => $record->project_id,
-                                'template_type' => 'retainer_addon',
+                                'template_type' => $record->template_type ?: 'retainer_addon',
                                 'billing_month' => now()->format('Y-m'),
                                 'issue_date' => now()->toDateString(),
                                 'due_date' => now()->addDays(7)->toDateString(),
-                                'currency' => $record->client?->default_currency ?: 'IDR',
+                                'currency' => $record->currency ?: ($record->client?->default_currency ?: 'IDR'),
                                 'subtotal' => $subtotal,
                                 'dp_paid' => 0,
                                 'total_amount' => $subtotal,
                                 'status' => 'draft',
                                 'is_recurring' => true,
-                                'notes' => 'Silakan tambahkan add-on jika ada biaya tambahan bulan ini.',
+                                'notes' => $record->notes ?: 'Silakan tambahkan add-on jika ada biaya tambahan bulan ini.',
                             ]);
 
                             foreach ($items as $item) {
@@ -125,6 +124,17 @@ class UpcomingRemindersWidget extends BaseWidget
 
                             return $invoice;
                         });
+
+                        $recipient = $record->senderProfile?->email ?: config('services.gmail.default_from', 'wibhinatih@gmail.com');
+
+                        try {
+                            Mail::to($recipient)->send(new RecurringInvoiceDraftReminder($invoice));
+                        } catch (\Throwable $e) {
+                            Log::warning('Gagal mengirim email pengingat draft invoice recurring: ' . $e->getMessage(), [
+                                'invoice_id' => $invoice->id,
+                                'recipient' => $recipient,
+                            ]);
+                        }
 
                         Notification::make()
                             ->title("Draft {$invoice->invoice_number} berhasil dibuat")

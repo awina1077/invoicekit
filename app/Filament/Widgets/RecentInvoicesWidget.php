@@ -31,7 +31,7 @@ class RecentInvoicesWidget extends BaseWidget
             ->query(
                 Invoice::query()
                     ->where('billing_month', $selectedMonth)
-                    ->with(['client', 'project'])
+                    ->with(['client'])
                     ->latest('id')
                     ->limit(6)
             )
@@ -47,7 +47,9 @@ class RecentInvoicesWidget extends BaseWidget
                     ->label('Bulan'),
                 Tables\Columns\TextColumn::make('total_amount')
                     ->label('Total')
-                    ->money(fn (Invoice $record): string => $record->currency ?: 'IDR'),
+                    ->formatStateUsing(fn ($state, Invoice $record): string => ($record->currency ?: 'IDR') === 'USD'
+                        ? '$' . number_format((float) $state, 2, '.', ',')
+                        : 'Rp ' . number_format((float) $state, 0, ',', '.')),
                 Tables\Columns\TextColumn::make('status')
                     ->label('Status')
                     ->badge()
@@ -78,7 +80,12 @@ class RecentInvoicesWidget extends BaseWidget
                     ->modalSubmitAction(false)
                     ->modalCancelActionLabel('Tutup')
                     ->modalContent(fn (Invoice $record): HtmlString => new HtmlString(
-                        '<iframe src="' . e(route('invoices.pdf.preview', $record)) . '" style="width:100%; height:75vh; border:none;"></iframe>'
+                        '<div style="display:flex; justify-content:flex-end; gap:8px; margin-bottom:10px; flex-wrap:wrap;">'
+                        . '<a href="' . e(route('invoices.print', $record)) . '" target="_blank" style="display:inline-flex; align-items:center; gap:6px; padding:7px 14px; border-radius:8px; background:#2563eb; color:#ffffff; font-size:12px; font-weight:600; text-decoration:none;">Print A4</a>'
+                        . '<a href="' . e(route('invoices.print', ['invoice' => $record, 'download' => 'png'])) . '" target="_blank" style="display:inline-flex; align-items:center; gap:6px; padding:7px 14px; border-radius:8px; background:#10b981; color:#ffffff; font-size:12px; font-weight:600; text-decoration:none;">Download Image (PNG)</a>'
+                        . '<a href="' . e(route('invoices.pdf.download', $record)) . '" target="_blank" style="display:inline-flex; align-items:center; gap:6px; padding:7px 14px; border-radius:8px; background:#0f172a; color:#ffffff; font-size:12px; font-weight:600; text-decoration:none;">Download PDF</a>'
+                        . '</div>'
+                        . '<iframe src="' . e(route('invoices.pdf.preview', $record)) . '" style="width:100%; height:75vh; border:none;"></iframe>'
                     )),
                 Tables\Actions\Action::make('edit')
                     ->label('Edit')

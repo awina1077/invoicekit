@@ -71,7 +71,6 @@ class InvoiceResource extends Resource
                                             ->preload()
                                             ->live()
                                             ->afterStateUpdated(function (Forms\Set $set, ?string $state): void {
-                                                $set('project_id', null);
                                                 $set('parent_invoice_id', null);
 
                                                 if ($state && ($client = Client::find($state))) {
@@ -79,19 +78,6 @@ class InvoiceResource extends Resource
                                                 }
                                             })
                                             ->required(),
-                                        Forms\Components\Select::make('project_id')
-                                            ->label('Proyek')
-                                            ->relationship(
-                                                name: 'project',
-                                                titleAttribute: 'name',
-                                                modifyQueryUsing: fn (Builder $query, Forms\Get $get): Builder => $query->when(
-                                                    $get('client_id'),
-                                                    fn (Builder $q, $clientId): Builder => $q->where('client_id', $clientId)
-                                                )
-                                            )
-                                            ->searchable()
-                                            ->preload()
-                                            ->nullable(),
                                         Forms\Components\Select::make('parent_invoice_id')
                                             ->label('Invoice DP Sebelumnya (Opsional)')
                                             ->helperText('Tautkan ke invoice DP/termin sebelumnya untuk melanjutkan pembayaran.')
@@ -119,10 +105,6 @@ class InvoiceResource extends Resource
                                                 if ($state && ($parent = Invoice::query()->with('items')->find($state))) {
                                                     if (! $get('client_id') && $parent->client_id) {
                                                         $set('client_id', $parent->client_id);
-                                                    }
-
-                                                    if (! $get('project_id') && $parent->project_id) {
-                                                        $set('project_id', $parent->project_id);
                                                     }
 
                                                     if ($parent->currency) {
@@ -172,16 +154,38 @@ class InvoiceResource extends Resource
                                                 self::recalculateInvoiceTotals($set, $get);
                                             })
                                             ->nullable(),
-                                        Forms\Components\TextInput::make('billing_month')
-                                            ->label('Bulan Tagihan (YYYY-MM)')
-                                            ->placeholder('2026-12')
-                                            ->default(fn (): string => now()->format('Y-m'))
-                                            ->required()
-                                            ->maxLength(255),
                                         Forms\Components\DatePicker::make('issue_date')
                                             ->label('Tanggal Terbit')
                                             ->default(fn () => now())
+                                            ->live()
+                                            ->afterStateUpdated(function (Forms\Set $set, Forms\Get $get, ?string $state, string $operation): void {
+                                                if (! $state) {
+                                                    return;
+                                                }
+
+                                                $parsed = Carbon::parse($state);
+                                                $set('billing_month', $parsed->format('Y-m'));
+
+                                                if ($operation === 'create') {
+                                                    $ym = $parsed->format('Ym');
+                                                    $current = (string) ($get('invoice_number') ?? '');
+
+                                                    if (preg_match('/^INV-\d{6}-(\d+)$/', $current)) {
+                                                        $set('invoice_number', preg_replace('/^INV-\d{6}-/', "INV-{$ym}-", $current));
+                                                    } else {
+                                                        $set('invoice_number', self::generateInvoiceNumber($parsed));
+                                                    }
+                                                }
+                                            })
                                             ->required(),
+                                        Forms\Components\TextInput::make('billing_month')
+                                            ->label('Bulan Tagihan (Otomatis)')
+                                            ->helperText('Otomatis mengikuti Tanggal Terbit (YYYY-MM).')
+                                            ->default(fn (): string => now()->format('Y-m'))
+                                            ->readOnly()
+                                            ->dehydrated()
+                                            ->required()
+                                            ->maxLength(255),
                                         Forms\Components\DatePicker::make('due_date')
                                             ->label('Jatuh Tempo')
                                             ->nullable(),
@@ -372,11 +376,11 @@ class InvoiceResource extends Resource
                                                     ->mask(RawJs::make('$money($input, \',\', \'.\', 0)'))
                                                     ->stripCharacters('.')
                                                     ->dehydrateStateUsing(fn ($state): float => filled($state) ? self::parseMoney($state) : 0.0)
-                                                    ->numeric()
+                                                    ->inputMode('numeric')
                                                     ->prefix(fn (Forms\Get $get): string => ($get('../../currency') ?? 'IDR') === 'USD' ? '$' : 'Rp')
                                                     ->default(0)
                                                     ->required()
-                                                    ->live(debounce: 300)
+                                                    ->live(onBlur: true)
                                                     ->afterStateUpdated(fn (Forms\Set $set, Forms\Get $get) => self::updateItemAndInvoiceTotals($set, $get)),
                                                 Forms\Components\Placeholder::make('amount_display')
                                                     ->label(fn (Forms\Get $get): string => match ($get('../../template_type')) {
@@ -422,10 +426,10 @@ class InvoiceResource extends Resource
                                             ->mask(RawJs::make('$money($input, \',\', \'.\', 0)'))
                                             ->stripCharacters('.')
                                             ->dehydrateStateUsing(fn ($state): float => filled($state) ? self::parseMoney($state) : 0.0)
-                                            ->numeric()
+                                            ->inputMode('numeric')
                                             ->prefix(fn (Forms\Get $get): string => $get('currency') === 'USD' ? '$' : 'Rp')
                                             ->default(0)
-                                            ->live(debounce: 300)
+                                            ->live(onBlur: true)
                                             ->afterStateUpdated(fn (Forms\Set $set, Forms\Get $get) => self::recalculateInvoiceTotals($set, $get)),
                                     ]),
 
@@ -620,11 +624,30 @@ class InvoiceResource extends Resource
         $set("{$prefix}total_amount", number_format($totalAmount, 2, '.', ''));
     }
 
-    protected static function generateInvoiceNumber(): string
+    protected static function generateInvoiceNumber(?Carbon $date = null): string
     {
-        $nextId = ((int) Invoice::query()->max('id')) + 1;
+        $maxSeq = 0;
 
-        return 'INV-' . now()->format('Ym') . '-' . str_pad((string) $nextId, 4, '0', STR_PAD_LEFT);
+        Invoice::query()
+            ->pluck('invoice_number')
+            ->each(function (?string $number) use (&$maxSeq): void {
+                if (! $number) {
+                    return;
+                }
+
+                if (str_contains($number, '-')) {
+                    $parts = explode('-', $number);
+                    $suffix = end($parts);
+                    if (ctype_digit($suffix)) {
+                        $maxSeq = max($maxSeq, (int) $suffix);
+                    }
+                }
+            });
+
+        $nextSeq = str_pad((string) ($maxSeq + 1), 3, '0', STR_PAD_LEFT);
+        $ym = ($date ?? now())->format('Ym');
+
+        return "INV-{$ym}-{$nextSeq}";
     }
 
     protected static function getNextBillingMonth(string $currentBillingMonth): string
@@ -653,10 +676,6 @@ class InvoiceResource extends Resource
                     ->label('Klien')
                     ->searchable()
                     ->sortable(),
-                Tables\Columns\TextColumn::make('project.name')
-                    ->label('Proyek')
-                    ->searchable()
-                    ->placeholder('-'),
                 Tables\Columns\TextColumn::make('template_type')
                     ->label('Tipe Template')
                     ->badge()
@@ -683,10 +702,11 @@ class InvoiceResource extends Resource
                 Tables\Columns\TextColumn::make('due_date')
                     ->label('Jatuh Tempo')
                     ->date('d M Y')
-                    ->placeholder('-'),
+                    ->placeholder('-')
+                    ->toggleable(isToggledHiddenByDefault: true),
                 Tables\Columns\TextColumn::make('total_amount')
                     ->label('Total Tagihan')
-                    ->money(fn (Invoice $record): string => $record->currency ?: 'IDR')
+                    ->formatStateUsing(fn ($state, Invoice $record): string => self::formatCurrencyForExport($state, $record->currency))
                     ->sortable(),
                 Tables\Columns\TextColumn::make('status')
                     ->label('Status')
@@ -757,7 +777,6 @@ class InvoiceResource extends Resource
                         ExcelExport::make()
                             ->modifyQueryUsing(fn (Builder $query): Builder => $query->with([
                                 'client',
-                                'project',
                                 'parentInvoice',
                                 'items',
                                 'senderProfile',
@@ -766,7 +785,6 @@ class InvoiceResource extends Resource
                             ->withColumns([
                                 Column::make('invoice_number')->heading('No. Invoice'),
                                 Column::make('client.name')->heading('Klien'),
-                                Column::make('project.name')->heading('Proyek'),
                                 Column::make('template_type')
                                     ->heading('Tipe Template')
                                     ->formatStateUsing(fn (?string $state): string => match ($state) {
@@ -854,7 +872,8 @@ class InvoiceResource extends Resource
             ])
             ->actions([
                 Tables\Actions\Action::make('preview_pdf')
-                    ->label('Preview PDF')
+                    ->label('Preview')
+                    ->tooltip('Preview PDF')
                     ->icon('heroicon-o-eye')
                     ->color('gray')
                     ->modalHeading(fn (Invoice $record): string => "Preview PDF — {$record->invoice_number}")
@@ -862,168 +881,190 @@ class InvoiceResource extends Resource
                     ->modalSubmitAction(false)
                     ->modalCancelActionLabel('Tutup')
                     ->modalContent(fn (Invoice $record): HtmlString => new HtmlString(
-                        '<iframe src="' . e(route('invoices.pdf.preview', $record)) . '" style="width:100%; height:75vh; border:none;"></iframe>'
+                        '<div style="display:flex; justify-content:flex-end; gap:8px; margin-bottom:10px; flex-wrap:wrap;">'
+                        . '<a href="' . e(route('invoices.print', $record)) . '" target="_blank" style="display:inline-flex; align-items:center; gap:6px; padding:7px 14px; border-radius:8px; background:#2563eb; color:#ffffff; font-size:12px; font-weight:600; text-decoration:none;">Print A4</a>'
+                        . '<a href="' . e(route('invoices.print', ['invoice' => $record, 'download' => 'png'])) . '" target="_blank" style="display:inline-flex; align-items:center; gap:6px; padding:7px 14px; border-radius:8px; background:#10b981; color:#ffffff; font-size:12px; font-weight:600; text-decoration:none;">Download Image (PNG)</a>'
+                        . '<a href="' . e(route('invoices.pdf.download', $record)) . '" target="_blank" style="display:inline-flex; align-items:center; gap:6px; padding:7px 14px; border-radius:8px; background:#0f172a; color:#ffffff; font-size:12px; font-weight:600; text-decoration:none;">Download PDF</a>'
+                        . '</div>'
+                        . '<iframe src="' . e(route('invoices.pdf.preview', $record)) . '" style="width:100%; height:75vh; border:none;"></iframe>'
                     )),
-                Tables\Actions\Action::make('print_a4')
-                    ->label('Print A4')
-                    ->icon('heroicon-o-printer')
-                    ->color('info')
-                    ->url(fn (Invoice $record): string => route('invoices.print', $record))
-                    ->openUrlInNewTab(),
-                Tables\Actions\Action::make('download_pdf')
-                    ->label('Download PDF')
-                    ->icon('heroicon-o-arrow-down-tray')
-                    ->color('success')
-                    ->url(fn (Invoice $record): string => route('invoices.pdf.download', $record))
-                    ->openUrlInNewTab(),
-                Tables\Actions\Action::make('toggle_paid')
-                    ->label(fn (Invoice $record): string => $record->status === 'paid' ? 'Batal Lunas' : 'Tandai Lunas')
-                    ->icon('heroicon-o-check-circle')
-                    ->color(fn (Invoice $record): string => $record->status === 'paid' ? 'gray' : 'success')
-                    ->action(function (Invoice $record): void {
-                        $record->update([
-                            'status' => $record->status === 'paid' ? 'sent' : 'paid',
-                        ]);
-
-                        Notification::make()
-                            ->title("{$record->invoice_number} → " . strtoupper($record->status))
-                            ->success()
-                            ->send();
-                    }),
-                Tables\Actions\Action::make('settlement')
-                    ->label('+ Pelunasan')
-                    ->icon('heroicon-o-banknotes')
-                    ->color('primary')
-                    ->visible(fn (Invoice $record): bool => $record->parent_invoice_id === null && $record->status === 'paid')
-                    ->action(function (Invoice $record) {
-                        $settlement = DB::transaction(function () use ($record): Invoice {
-                            $contractTotal = (float) ($record->project?->contract_value ?? ((float) $record->total_amount * 2));
-                            $dpPaid = (float) $record->total_amount;
-                            $remaining = max(0, $contractTotal - $dpPaid);
-
-                            $inv = Invoice::create([
-                                'invoice_number' => self::generateInvoiceNumber(),
-                                'sender_profile_id' => $record->sender_profile_id,
-                                'client_id' => $record->client_id,
-                                'project_id' => $record->project_id,
-                                'parent_invoice_id' => $record->id,
-                                'template_type' => 'termin_dp',
-                                'billing_month' => now()->format('Y-m'),
-                                'issue_date' => now()->toDateString(),
-                                'due_date' => now()->addDays(7)->toDateString(),
-                                'currency' => $record->currency ?: 'IDR',
-                                'lang' => $record->lang ?: 'id',
-                                'subtotal' => $contractTotal,
-                                'dp_paid' => $dpPaid,
-                                'total_amount' => $remaining,
-                                'status' => 'draft',
-                                'privy_space' => $record->privy_space,
-                                'notes' => "Telah diterima pembayaran DP melalui {$record->invoice_number} (" . self::formatCurrencyForExport($dpPaid, $record->currency) . ').',
+                Tables\Actions\EditAction::make()
+                    ->label('Edit'),
+                Tables\Actions\ActionGroup::make([
+                    Tables\Actions\Action::make('print_a4')
+                        ->label('Print A4')
+                        ->icon('heroicon-o-printer')
+                        ->color('info')
+                        ->url(fn (Invoice $record): string => route('invoices.print', $record))
+                        ->openUrlInNewTab(),
+                    Tables\Actions\Action::make('download_pdf')
+                        ->label('Download PDF')
+                        ->icon('heroicon-o-arrow-down-tray')
+                        ->color('success')
+                        ->url(fn (Invoice $record): string => route('invoices.pdf.download', $record))
+                        ->openUrlInNewTab(),
+                    Tables\Actions\Action::make('download_png')
+                        ->label('Download Image (PNG)')
+                        ->icon('heroicon-o-photo')
+                        ->color('primary')
+                        ->url(fn (Invoice $record): string => route('invoices.print', ['invoice' => $record, 'download' => 'png']))
+                        ->openUrlInNewTab(),
+                    Tables\Actions\Action::make('toggle_paid')
+                        ->label(fn (Invoice $record): string => $record->status === 'paid' ? 'Batal Lunas' : 'Tandai Lunas')
+                        ->icon('heroicon-o-check-circle')
+                        ->color(fn (Invoice $record): string => $record->status === 'paid' ? 'gray' : 'success')
+                        ->action(function (Invoice $record): void {
+                            $record->update([
+                                'status' => $record->status === 'paid' ? 'sent' : 'paid',
                             ]);
 
-                            $inv->items()->create([
-                                'category' => 'main',
-                                'title' => $record->project?->name ?? 'Pelunasan Proyek',
-                                'description' => 'Penyelesaian penuh & handover',
-                                'period' => 'Final',
-                                'qty' => 1,
-                                'unit_price' => $contractTotal,
-                                'amount' => $contractTotal,
-                            ]);
+                            Notification::make()
+                                ->title("{$record->invoice_number} → " . strtoupper($record->status))
+                                ->success()
+                                ->send();
+                        }),
+                    Tables\Actions\Action::make('settlement')
+                        ->label('+ Pelunasan')
+                        ->icon('heroicon-o-banknotes')
+                        ->color('primary')
+                        ->visible(fn (Invoice $record): bool => $record->template_type === 'termin_dp' && $record->status === 'paid')
+                        ->action(function (Invoice $record) {
+                            $settlement = DB::transaction(function () use ($record): Invoice {
+                                $contractTotal = (float) ($record->project?->contract_value ?? ((float) $record->total_amount * 2));
+                                $dpPaid = (float) $record->total_amount;
+                                $remaining = max(0, $contractTotal - $dpPaid);
 
-                            return $inv;
-                        });
-
-                        Notification::make()
-                            ->title("Invoice pelunasan {$settlement->invoice_number} dibuat")
-                            ->success()
-                            ->send();
-
-                        return redirect(static::getUrl('edit', ['record' => $settlement]));
-                    }),
-                Tables\Actions\EditAction::make(),
-                Tables\Actions\Action::make('duplicate')
-                    ->label('Duplikat')
-                    ->icon('heroicon-o-document-duplicate')
-                    ->color('info')
-                    ->modalHeading('Duplikat Invoice')
-                    ->modalDescription('Buat salinan invoice ini untuk bulan tagihan berikutnya.')
-                    ->form(fn (Invoice $record): array => [
-                        Forms\Components\TextInput::make('invoice_number')
-                            ->label('Nomor Invoice Baru')
-                            ->default(fn (): string => self::generateInvoiceNumber())
-                            ->unique(table: Invoice::class, column: 'invoice_number')
-                            ->required(),
-                        Forms\Components\TextInput::make('billing_month')
-                            ->label('Bulan Tagihan Baru (YYYY-MM)')
-                            ->default(fn (): string => self::getNextBillingMonth($record->billing_month))
-                            ->required(),
-                        Forms\Components\Radio::make('copy_mode')
-                            ->label('Item yang Disalin')
-                            ->options([
-                                'all' => 'Salin semua item',
-                                'retainer' => 'Salin item retainer saja',
-                            ])
-                            ->default('all')
-                            ->required(),
-                    ])
-                    ->action(function (Invoice $record, array $data): void {
-                        $newInvoice = DB::transaction(function () use ($record, $data): Invoice {
-                            $itemsQuery = $record->items();
-                            if ($data['copy_mode'] === 'retainer') {
-                                $itemsQuery->where('category', 'retainer');
-                            }
-                            $itemsToCopy = $itemsQuery->get();
-
-                            $subtotal = (float) $itemsToCopy->sum('amount');
-
-                            $duplicate = $record->replicate([
-                                'invoice_number',
-                                'parent_invoice_id',
-                                'billing_month',
-                                'issue_date',
-                                'due_date',
-                                'subtotal',
-                                'dp_paid',
-                                'total_amount',
-                                'status',
-                                'pdf_path',
-                            ]);
-
-                            $duplicate->invoice_number = $data['invoice_number'];
-                            $duplicate->parent_invoice_id = null;
-                            $duplicate->billing_month = $data['billing_month'];
-                            $duplicate->issue_date = now()->toDateString();
-                            $duplicate->due_date = null;
-                            $duplicate->subtotal = $subtotal;
-                            $duplicate->dp_paid = 0;
-                            $duplicate->total_amount = $subtotal;
-                            $duplicate->status = 'draft';
-                            $duplicate->pdf_path = null;
-                            $duplicate->save();
-
-                            foreach ($itemsToCopy as $item) {
-                                $duplicate->items()->create([
-                                    'category' => $item->category,
-                                    'title' => $item->title,
-                                    'description' => $item->description,
-                                    'period' => $item->period,
-                                    'qty' => $item->qty,
-                                    'unit_price' => $item->unit_price,
-                                    'amount' => $item->amount,
+                                $inv = Invoice::create([
+                                    'invoice_number' => self::generateInvoiceNumber(),
+                                    'sender_profile_id' => $record->sender_profile_id,
+                                    'client_id' => $record->client_id,
+                                    'parent_invoice_id' => $record->id,
+                                    'template_type' => 'termin_dp',
+                                    'billing_month' => now()->format('Y-m'),
+                                    'issue_date' => now()->toDateString(),
+                                    'due_date' => now()->addDays(7)->toDateString(),
+                                    'currency' => $record->currency ?: 'IDR',
+                                    'lang' => $record->lang ?: 'id',
+                                    'subtotal' => $contractTotal,
+                                    'dp_paid' => $dpPaid,
+                                    'total_amount' => $remaining,
+                                    'status' => 'draft',
+                                    'privy_space' => $record->privy_space,
+                                    'notes' => "Telah diterima pembayaran DP melalui {$record->invoice_number} (" . self::formatCurrencyForExport($dpPaid, $record->currency) . ').',
                                 ]);
-                            }
 
-                            return $duplicate;
-                        });
+                                $inv->items()->create([
+                                    'category' => 'main',
+                                    'title' => $record->project?->name ?? 'Pelunasan Proyek',
+                                    'description' => 'Penyelesaian penuh & handover',
+                                    'period' => 'Final',
+                                    'qty' => 1,
+                                    'unit_price' => $contractTotal,
+                                    'amount' => $contractTotal,
+                                ]);
 
-                        Notification::make()
-                            ->title('Invoice berhasil diduplikasi')
-                            ->body("Invoice {$newInvoice->invoice_number} dibuat untuk bulan {$newInvoice->billing_month}.")
-                            ->success()
-                            ->send();
-                    }),
-                Tables\Actions\DeleteAction::make(),
+                                return $inv;
+                            });
+
+                            Notification::make()
+                                ->title("Invoice pelunasan {$settlement->invoice_number} dibuat")
+                                ->success()
+                                ->send();
+
+                            return redirect(static::getUrl('edit', ['record' => $settlement]));
+                        }),
+                    Tables\Actions\Action::make('create_recurring_schedule')
+                        ->label('Buat Jadwal Recurring')
+                        ->icon('heroicon-o-arrow-path')
+                        ->color('info')
+                        ->url(fn (Invoice $record): string => RecurringScheduleResource::getUrl('create', [
+                            'source_invoice_id' => $record->getKey(),
+                        ])),
+                    Tables\Actions\Action::make('duplicate')
+                        ->label('Duplikat')
+                        ->icon('heroicon-o-document-duplicate')
+                        ->color('info')
+                        ->modalHeading('Duplikat Invoice')
+                        ->modalDescription('Buat salinan invoice ini untuk bulan tagihan berikutnya.')
+                        ->form(fn (Invoice $record): array => [
+                            Forms\Components\TextInput::make('invoice_number')
+                                ->label('Nomor Invoice Baru')
+                                ->default(fn (): string => self::generateInvoiceNumber())
+                                ->unique(table: Invoice::class, column: 'invoice_number')
+                                ->required(),
+                            Forms\Components\TextInput::make('billing_month')
+                                ->label('Bulan Tagihan Baru (YYYY-MM)')
+                                ->default(fn (): string => self::getNextBillingMonth($record->billing_month))
+                                ->required(),
+                            Forms\Components\Radio::make('copy_mode')
+                                ->label('Item yang Disalin')
+                                ->options([
+                                    'all' => 'Salin semua item',
+                                    'retainer' => 'Salin item retainer saja',
+                                ])
+                                ->default('all')
+                                ->required(),
+                        ])
+                        ->action(function (Invoice $record, array $data): void {
+                            $newInvoice = DB::transaction(function () use ($record, $data): Invoice {
+                                $itemsQuery = $record->items();
+                                if ($data['copy_mode'] === 'retainer') {
+                                    $itemsQuery->where('category', 'retainer');
+                                }
+                                $itemsToCopy = $itemsQuery->get();
+
+                                $subtotal = (float) $itemsToCopy->sum('amount');
+
+                                $duplicate = $record->replicate([
+                                    'invoice_number',
+                                    'parent_invoice_id',
+                                    'billing_month',
+                                    'issue_date',
+                                    'due_date',
+                                    'subtotal',
+                                    'dp_paid',
+                                    'total_amount',
+                                    'status',
+                                    'pdf_path',
+                                ]);
+
+                                $duplicate->invoice_number = $data['invoice_number'];
+                                $duplicate->parent_invoice_id = null;
+                                $duplicate->billing_month = $data['billing_month'];
+                                $duplicate->issue_date = now()->toDateString();
+                                $duplicate->due_date = null;
+                                $duplicate->subtotal = $subtotal;
+                                $duplicate->dp_paid = 0;
+                                $duplicate->total_amount = $subtotal;
+                                $duplicate->status = 'draft';
+                                $duplicate->pdf_path = null;
+                                $duplicate->save();
+
+                                foreach ($itemsToCopy as $item) {
+                                    $duplicate->items()->create([
+                                        'category' => $item->category,
+                                        'title' => $item->title,
+                                        'description' => $item->description,
+                                        'period' => $item->period,
+                                        'qty' => $item->qty,
+                                        'unit_price' => $item->unit_price,
+                                        'amount' => $item->amount,
+                                    ]);
+                                }
+
+                                return $duplicate;
+                            });
+
+                            Notification::make()
+                                ->title('Invoice berhasil diduplikasi')
+                                ->body("Invoice {$newInvoice->invoice_number} dibuat untuk bulan {$newInvoice->billing_month}.")
+                                ->success()
+                                ->send();
+                        }),
+                    Tables\Actions\DeleteAction::make(),
+                ])
+                    ->icon('heroicon-m-ellipsis-vertical')
+                    ->tooltip('Aksi Lainnya'),
             ])
             ->bulkActions([
                 Tables\Actions\BulkActionGroup::make([

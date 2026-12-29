@@ -42,7 +42,7 @@ class InvoicePdfController extends Controller
     /**
      * @return array{0: \Barryvdh\DomPDF\PDF, 1: string}
      */
-    protected function buildPdf(Invoice $invoice): array
+    public function buildPdf(Invoice $invoice): array
     {
         $invoice->load(['senderProfile', 'client', 'project', 'parentInvoice', 'items']);
 

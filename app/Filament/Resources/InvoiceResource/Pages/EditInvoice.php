@@ -23,7 +23,12 @@ class EditInvoice extends EditRecord
                 ->modalSubmitAction(false)
                 ->modalCancelActionLabel('Tutup')
                 ->modalContent(fn (): HtmlString => new HtmlString(
-                    '<iframe src="' . e(route('invoices.pdf.preview', $this->record)) . '" style="width:100%; height:75vh; border:none;"></iframe>'
+                    '<div style="display:flex; justify-content:flex-end; gap:8px; margin-bottom:10px; flex-wrap:wrap;">'
+                    . '<a href="' . e(route('invoices.print', $this->record)) . '" target="_blank" style="display:inline-flex; align-items:center; gap:6px; padding:7px 14px; border-radius:8px; background:#2563eb; color:#ffffff; font-size:12px; font-weight:600; text-decoration:none;">Print A4</a>'
+                    . '<a href="' . e(route('invoices.print', ['invoice' => $this->record, 'download' => 'png'])) . '" target="_blank" style="display:inline-flex; align-items:center; gap:6px; padding:7px 14px; border-radius:8px; background:#10b981; color:#ffffff; font-size:12px; font-weight:600; text-decoration:none;">Download Image (PNG)</a>'
+                    . '<a href="' . e(route('invoices.pdf.download', $this->record)) . '" target="_blank" style="display:inline-flex; align-items:center; gap:6px; padding:7px 14px; border-radius:8px; background:#0f172a; color:#ffffff; font-size:12px; font-weight:600; text-decoration:none;">Download PDF</a>'
+                    . '</div>'
+                    . '<iframe src="' . e(route('invoices.pdf.preview', $this->record)) . '" style="width:100%; height:75vh; border:none;"></iframe>'
                 )),
             Actions\Action::make('print_a4')
                 ->label('Print A4')

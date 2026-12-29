@@ -35,4 +35,9 @@ return [
         ],
     ],
 
+    'gmail' => [
+        'access_token' => env('GMAIL_ACCESS_TOKEN'),
+        'default_from' => env('GMAIL_DEFAULT_FROM', 'wibhinatih@gmail.com'),
+    ],
+
 ];

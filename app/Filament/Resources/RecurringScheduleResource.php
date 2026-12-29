@@ -3,13 +3,16 @@
 namespace App\Filament\Resources;
 
 use App\Filament\Resources\RecurringScheduleResource\Pages;
+use App\Models\Invoice;
 use App\Models\RecurringSchedule;
 use Filament\Forms;
 use Filament\Forms\Form;
 use Filament\Resources\Resource;
+use Filament\Support\RawJs;
 use Filament\Tables;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Str;
 
 class RecurringScheduleResource extends Resource
 {
@@ -31,6 +34,54 @@ class RecurringScheduleResource extends Resource
     {
         return $form
             ->schema([
+                Forms\Components\Section::make('Ambil Data dari Invoice')
+                    ->description('Pilih invoice yang sudah ada untuk mengisi otomatis profil, klien, proyek, dan item tagihan.')
+                    ->schema([
+                        Forms\Components\Select::make('source_invoice_id')
+                            ->label('Ambil dari Invoice (Opsional)')
+                            ->placeholder('Cari nomor invoice atau nama klien...')
+                            ->options(fn (): array => self::getSourceInvoiceOptions())
+                            ->getSearchResultsUsing(fn (string $search): array => self::getSourceInvoiceOptions($search))
+                            ->getOptionLabelUsing(function ($value): ?string {
+                                if (! $value) {
+                                    return null;
+                                }
+
+                                $invoice = Invoice::query()->with('client')->find($value);
+
+                                return $invoice ? self::formatSourceInvoiceLabel($invoice) : null;
+                            })
+                            ->searchable()
+                            ->live()
+                            ->afterStateUpdated(function (Forms\Set $set, Forms\Get $get, ?string $state): void {
+                                if (! $state) {
+                                    return;
+                                }
+
+                                $invoice = Invoice::query()->with('items')->find($state);
+                                if (! $invoice) {
+                                    return;
+                                }
+
+                                $mapped = self::mapInvoiceToScheduleData($invoice);
+
+                                $set('sender_profile_id', $mapped['sender_profile_id']);
+                                $set('client_id', $mapped['client_id']);
+                                $set('template_type', $mapped['template_type']);
+                                $set('currency', $mapped['currency']);
+                                $set('notes', $mapped['notes']);
+
+                                if (! $get('billing_day') && $mapped['billing_day']) {
+                                    $set('billing_day', $mapped['billing_day']);
+                                }
+
+                                if ($mapped['default_items'] !== []) {
+                                    $set('default_items', $mapped['default_items']);
+                                }
+                            })
+                            ->nullable(),
+                    ]),
+
                 Forms\Components\Section::make('Informasi Jadwal')
                     ->columns(2)
                     ->schema([
@@ -45,22 +96,24 @@ class RecurringScheduleResource extends Resource
                             ->relationship('client', 'name')
                             ->searchable()
                             ->preload()
-                            ->live()
-                            ->afterStateUpdated(fn (Forms\Set $set) => $set('project_id', null))
                             ->required(),
-                        Forms\Components\Select::make('project_id')
-                            ->label('Proyek')
-                            ->relationship(
-                                name: 'project',
-                                titleAttribute: 'name',
-                                modifyQueryUsing: fn (Builder $query, Forms\Get $get): Builder => $query->when(
-                                    $get('client_id'),
-                                    fn (Builder $q, $clientId): Builder => $q->where('client_id', $clientId)
-                                )
-                            )
-                            ->searchable()
-                            ->preload()
-                            ->nullable(),
+                        Forms\Components\Select::make('template_type')
+                            ->label('Tipe Template')
+                            ->options([
+                                'retainer_addon' => 'Retainer + Add-on',
+                                'task_based' => 'Task-based',
+                                'termin_dp' => 'Termin DP/Pelunasan',
+                            ])
+                            ->default('retainer_addon')
+                            ->required(),
+                        Forms\Components\Select::make('currency')
+                            ->label('Mata Uang')
+                            ->options([
+                                'IDR' => 'IDR (Rupiah)',
+                                'USD' => 'USD (Dolar AS)',
+                            ])
+                            ->default('IDR')
+                            ->required(),
                         Forms\Components\TextInput::make('billing_day')
                             ->label('Tanggal Tagih (1–31)')
                             ->numeric()
@@ -93,6 +146,10 @@ class RecurringScheduleResource extends Resource
                             ->label('Status Aktif')
                             ->default(true)
                             ->inline(false),
+                        Forms\Components\Textarea::make('notes')
+                            ->label('Catatan Default')
+                            ->rows(2)
+                            ->columnSpanFull(),
                     ]),
 
                 Forms\Components\Section::make('Item Tagihan Default')
@@ -129,26 +186,106 @@ class RecurringScheduleResource extends Resource
                                     ->afterStateUpdated(fn (Forms\Set $set, Forms\Get $get) => self::updateItemAmount($set, $get)),
                                 Forms\Components\TextInput::make('unit_price')
                                     ->label('Harga Satuan')
-                                    ->numeric()
+                                    ->formatStateUsing(fn ($state): ?string => filled($state) ? (string) (int) round((float) $state) : null)
+                                    ->mask(RawJs::make('$money($input, \',\', \'.\', 0)'))
+                                    ->stripCharacters('.')
+                                    ->dehydrateStateUsing(fn ($state): float => filled($state) ? InvoiceResource::parseMoney($state) : 0.0)
+                                    ->inputMode('numeric')
+                                    ->prefix(fn (Forms\Get $get): string => ($get('../../currency') ?? 'IDR') === 'USD' ? '$' : 'Rp')
                                     ->default(0)
                                     ->required()
-                                    ->live(debounce: 300)
+                                    ->live(onBlur: true)
                                     ->afterStateUpdated(fn (Forms\Set $set, Forms\Get $get) => self::updateItemAmount($set, $get)),
-                                Forms\Components\TextInput::make('amount')
+                                Forms\Components\Placeholder::make('amount_display')
                                     ->label('Jumlah')
-                                    ->numeric()
+                                    ->content(function (Forms\Get $get): string {
+                                        $qty = InvoiceResource::parseMoney($get('qty') ?? 0);
+                                        $unitPrice = InvoiceResource::parseMoney($get('unit_price') ?? 0);
+                                        $amount = $qty * $unitPrice;
+                                        $currency = $get('../../currency') ?? 'IDR';
+
+                                        return $currency === 'USD'
+                                            ? '$' . number_format($amount, 2, '.', ',')
+                                            : 'Rp ' . number_format($amount, 0, ',', '.');
+                                    }),
+                                Forms\Components\Hidden::make('amount')
                                     ->default(0)
-                                    ->readOnly()
                                     ->dehydrated(),
                             ]),
                     ]),
             ]);
     }
 
+    public static function getSourceInvoiceOptions(?string $search = null): array
+    {
+        return Invoice::query()
+            ->with('client')
+            ->when($search, function (Builder $query, string $term): Builder {
+                return $query->where(function (Builder $inner) use ($term): void {
+                    $inner->where('invoice_number', 'like', "%{$term}%")
+                        ->orWhereHas('client', fn (Builder $cq): Builder => $cq->where('name', 'like', "%{$term}%"));
+                });
+            })
+            ->orderByDesc('is_recurring')
+            ->orderByDesc('issue_date')
+            ->limit(50)
+            ->get()
+            ->mapWithKeys(fn (Invoice $invoice): array => [
+                $invoice->id => self::formatSourceInvoiceLabel($invoice),
+            ])
+            ->toArray();
+    }
+
+    public static function formatSourceInvoiceLabel(Invoice $invoice): string
+    {
+        $clientName = trim((string) ($invoice->client?->name ?? 'Tanpa Klien'));
+        $currency = $invoice->currency ?: 'IDR';
+        $amount = $currency === 'USD'
+            ? '$' . number_format((float) $invoice->total_amount, 2, '.', ',')
+            : 'Rp ' . number_format((float) $invoice->total_amount, 0, ',', '.');
+        $recurringTag = $invoice->is_recurring ? ' ★ Recurring' : '';
+
+        return "{$invoice->invoice_number} | {$clientName} | {$amount}{$recurringTag}";
+    }
+
+    public static function mapInvoiceToScheduleData(Invoice $invoice): array
+    {
+        $invoice->loadMissing('items');
+
+        $items = [];
+        foreach ($invoice->items as $item) {
+            $qty = (float) $item->qty;
+            $unitPrice = (float) $item->unit_price;
+
+            $items[(string) Str::uuid()] = [
+                'category' => $item->category ?: 'retainer',
+                'title' => $item->title,
+                'description' => $item->description,
+                'qty' => rtrim(rtrim(number_format($qty, 2, '.', ''), '0'), '.'),
+                'unit_price' => (string) (int) round($unitPrice),
+                'amount' => number_format($qty * $unitPrice, 2, '.', ''),
+            ];
+        }
+
+        return [
+            'source_invoice_id' => $invoice->id,
+            'sender_profile_id' => $invoice->sender_profile_id,
+            'client_id' => $invoice->client_id,
+            'template_type' => $invoice->template_type ?: 'retainer_addon',
+            'currency' => $invoice->currency ?: 'IDR',
+            'billing_day' => $invoice->issue_date?->day ?: now()->day,
+            'duration_type' => 'indefinite',
+            'completed_cycles' => 0,
+            'is_active' => true,
+            'notes' => $invoice->notes,
+            'default_items' => $items,
+        ];
+    }
+
     protected static function updateItemAmount(Forms\Set $set, Forms\Get $get): void
     {
-        $qty = (float) ($get('qty') ?? 0);
-        $unitPrice = (float) ($get('unit_price') ?? 0);
+        $qty = InvoiceResource::parseMoney($get('qty') ?? 0);
+        $unitPrice = InvoiceResource::parseMoney($get('unit_price') ?? 0);
         $set('amount', number_format($qty * $unitPrice, 2, '.', ''));
     }
 
@@ -160,10 +297,10 @@ class RecurringScheduleResource extends Resource
                     ->label('Klien')
                     ->searchable()
                     ->sortable(),
-                Tables\Columns\TextColumn::make('project.name')
-                    ->label('Proyek')
-                    ->searchable()
-                    ->placeholder('-'),
+                Tables\Columns\TextColumn::make('sourceInvoice.invoice_number')
+                    ->label('Sumber Invoice')
+                    ->placeholder('-')
+                    ->toggleable(),
                 Tables\Columns\TextColumn::make('senderProfile.name')
                     ->label('Pengirim')
                     ->searchable(),
