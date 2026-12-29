@@ -3,12 +3,14 @@
 namespace App\Filament\Resources;
 
 use App\Filament\Resources\ClientResource\Pages;
+use App\Filament\Resources\ClientResource\RelationManagers;
 use App\Models\Client;
 use Filament\Forms;
 use Filament\Forms\Form;
 use Filament\Resources\Resource;
 use Filament\Tables;
 use Filament\Tables\Table;
+use Illuminate\Database\Eloquent\Builder;
 
 class ClientResource extends Resource
 {
@@ -71,6 +73,10 @@ class ClientResource extends Resource
     public static function table(Table $table): Table
     {
         return $table
+            ->modifyQueryUsing(fn (Builder $query): Builder => $query
+                ->withCount('invoices')
+                ->withSum(['invoices as paid_sum' => fn (Builder $q): Builder => $q->where('status', 'paid')], 'total_amount')
+                ->withSum(['invoices as sent_sum' => fn (Builder $q): Builder => $q->where('status', 'sent')], 'total_amount'))
             ->columns([
                 Tables\Columns\TextColumn::make('name')
                     ->label('Nama Klien')
@@ -78,19 +84,29 @@ class ClientResource extends Resource
                     ->sortable(),
                 Tables\Columns\TextColumn::make('pic_name')
                     ->label('PIC')
-                    ->searchable(),
+                    ->searchable()
+                    ->toggleable(isToggledHiddenByDefault: true),
                 Tables\Columns\TextColumn::make('email')
                     ->label('Email')
-                    ->searchable(),
+                    ->searchable()
+                    ->toggleable(isToggledHiddenByDefault: true),
                 Tables\Columns\TextColumn::make('whatsapp')
                     ->label('WhatsApp')
-                    ->searchable(),
+                    ->searchable()
+                    ->toggleable(isToggledHiddenByDefault: true),
                 Tables\Columns\TextColumn::make('default_currency')
                     ->label('Mata Uang')
                     ->badge(),
-                Tables\Columns\TextColumn::make('projects_count')
-                    ->label('Jumlah Proyek')
-                    ->counts('projects')
+                Tables\Columns\TextColumn::make('invoices_count')
+                    ->label('Jumlah Invoice')
+                    ->sortable(),
+                Tables\Columns\TextColumn::make('paid_sum')
+                    ->label('Total Lunas')
+                    ->formatStateUsing(fn ($state): string => 'Rp ' . number_format((float) ($state ?? 0), 0, ',', '.'))
+                    ->sortable(),
+                Tables\Columns\TextColumn::make('sent_sum')
+                    ->label('Belum Lunas')
+                    ->formatStateUsing(fn ($state): string => 'Rp ' . number_format((float) ($state ?? 0), 0, ',', '.'))
                     ->sortable(),
             ])
             ->filters([
@@ -114,7 +130,9 @@ class ClientResource extends Resource
 
     public static function getRelations(): array
     {
-        return [];
+        return [
+            RelationManagers\InvoicesRelationManager::class,
+        ];
     }
 
     public static function getPages(): array

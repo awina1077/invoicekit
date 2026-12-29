@@ -68,30 +68,38 @@ class YearlyFinanceChart extends ChartWidget
             $profits[] = $inc - $exp;
         }
 
-        return [
-            'datasets' => [
-                [
-                    'label' => 'Pemasukan',
-                    'data' => $incomes,
-                    'backgroundColor' => 'rgba(16, 185, 129, 0.85)',
-                    'borderColor' => '#10b981',
-                    'borderRadius' => 6,
-                ],
-                [
-                    'label' => 'Pengeluaran',
-                    'data' => $expenses,
-                    'backgroundColor' => 'rgba(244, 63, 94, 0.8)',
-                    'borderColor' => '#f43f5e',
-                    'borderRadius' => 6,
-                ],
-                [
-                    'label' => 'Net Profit',
-                    'data' => $profits,
-                    'backgroundColor' => 'rgba(79, 70, 229, 0.85)',
-                    'borderColor' => '#4f46e5',
-                    'borderRadius' => 6,
-                ],
+        $hasExpenses = array_sum($expenses) > 0;
+
+        $datasets = [
+            [
+                'label' => 'Pemasukan',
+                'data' => $incomes,
+                'backgroundColor' => 'rgba(16, 185, 129, 0.85)',
+                'borderColor' => '#10b981',
+                'borderRadius' => 6,
             ],
+        ];
+
+        if ($hasExpenses) {
+            $datasets[] = [
+                'label' => 'Pengeluaran',
+                'data' => $expenses,
+                'backgroundColor' => 'rgba(244, 63, 94, 0.8)',
+                'borderColor' => '#f43f5e',
+                'borderRadius' => 6,
+            ];
+
+            $datasets[] = [
+                'label' => 'Net Profit',
+                'data' => $profits,
+                'backgroundColor' => 'rgba(79, 70, 229, 0.85)',
+                'borderColor' => '#4f46e5',
+                'borderRadius' => 6,
+            ];
+        }
+
+        return [
+            'datasets' => $datasets,
             'labels' => $years,
         ];
     }
@@ -115,6 +123,7 @@ class YearlyFinanceChart extends ChartWidget
                 },
                 scales: {
                     y: {
+                        beginAtZero: true,
                         ticks: {
                             callback: (value) => {
                                 const v = Number(value || 0);

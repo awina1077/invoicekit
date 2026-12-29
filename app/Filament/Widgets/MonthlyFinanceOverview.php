@@ -4,7 +4,6 @@ namespace App\Filament\Widgets;
 
 use App\Models\Expense;
 use App\Models\Invoice;
-use App\Models\Project;
 use Filament\Widgets\Concerns\InteractsWithPageFilters;
 use Filament\Widgets\StatsOverviewWidget as BaseWidget;
 use Filament\Widgets\StatsOverviewWidget\Stat;
@@ -33,22 +32,17 @@ class MonthlyFinanceOverview extends BaseWidget
 
         $netProfit = $totalIncome - $totalExpense;
 
-        $outstanding = (float) Invoice::query()
+        $outstandingQuery = Invoice::query()
             ->where('billing_month', $selectedMonth)
-            ->whereIn('status', ['sent', 'overdue'])
-            ->sum('total_amount');
+            ->whereIn('status', ['sent', 'overdue']);
+        $outstanding = (float) (clone $outstandingQuery)->sum('total_amount');
+        $unpaidCount = (clone $outstandingQuery)->count();
 
-        $openInvoicesCount = Invoice::query()
+        $draftQuery = Invoice::query()
             ->where('billing_month', $selectedMonth)
-            ->whereIn('status', ['draft', 'sent', 'overdue'])
-            ->count();
-
-        $unbilledPipeline = (float) Project::query()
-            ->where('type', 'one_off')
-            ->where('status', 'active')
-            ->withSum(['invoices as paid_sum' => fn ($q) => $q->where('status', 'paid')], 'total_amount')
-            ->get()
-            ->sum(fn (Project $p): float => max(0, (float) ($p->contract_value ?? 0) - (float) ($p->paid_sum ?? 0)));
+            ->where('status', 'draft');
+        $draftTotal = (float) (clone $draftQuery)->sum('total_amount');
+        $draftCount = (clone $draftQuery)->count();
 
         $formatIdr = static function (float $amount): string {
             $prefix = $amount < 0 ? '-Rp ' : 'Rp ';
@@ -58,19 +52,19 @@ class MonthlyFinanceOverview extends BaseWidget
 
         return [
             Stat::make('Total Pemasukan', $formatIdr($totalIncome))
-                ->description("Periode {$selectedMonth} • {$openInvoicesCount} tagihan belum lunas")
+                ->description("Invoice lunas ({$selectedMonth})")
                 ->descriptionIcon('heroicon-m-arrow-trending-up')
                 ->color('success'),
 
             Stat::make('Outstanding (Sent)', $formatIdr($outstanding))
-                ->description("Menunggu pembayaran ({$selectedMonth})")
+                ->description("{$unpaidCount} tagihan belum lunas ({$selectedMonth})")
                 ->descriptionIcon('heroicon-m-clock')
                 ->color('info'),
 
-            Stat::make('Unbilled Pipeline', $formatIdr($unbilledPipeline))
-                ->description('Sisa kontrak proyek one-off aktif')
-                ->descriptionIcon('heroicon-m-briefcase')
-                ->color('primary'),
+            Stat::make('Draft Invoices', $formatIdr($draftTotal))
+                ->description("{$draftCount} invoice draft ({$selectedMonth})")
+                ->descriptionIcon('heroicon-m-document-text')
+                ->color('gray'),
 
             Stat::make('Net Profit Bulanan', $formatIdr($netProfit))
                 ->description("Pengeluaran lunas: {$formatIdr($totalExpense)}")
