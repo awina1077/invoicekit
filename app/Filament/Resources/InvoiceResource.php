@@ -81,6 +81,7 @@ class InvoiceResource extends Resource
                                         Forms\Components\Select::make('parent_invoice_id')
                                             ->label('Invoice DP Sebelumnya (Opsional)')
                                             ->helperText('Tautkan ke invoice DP/termin sebelumnya untuk melanjutkan pembayaran.')
+                                            ->visible(fn (Forms\Get $get): bool => $get('template_type') === 'termin_dp')
                                             ->options(fn (Forms\Get $get, ?Invoice $record): array => self::getParentInvoiceOptions(
                                                 clientId: $get('client_id'),
                                                 excludeId: $record?->getKey(),
@@ -258,6 +259,7 @@ class InvoiceResource extends Resource
                                                 'cancelled' => 'Dibatalkan',
                                             ])
                                             ->default('draft')
+                                            ->hidden(fn (string $operation): bool => $operation === 'create')
                                             ->required(),
                                         Forms\Components\Toggle::make('is_recurring')
                                             ->label('Invoice Recurring')
@@ -461,6 +463,7 @@ class InvoiceResource extends Resource
                                             ->content(fn (Forms\Get $get): string => self::formatCurrencyForExport(self::sumCategory($get, 'addon'), $get('currency'))),
                                         Forms\Components\Placeholder::make('main_subtotal')
                                             ->label('Subtotal Utama')
+                                            ->visible(fn (Forms\Get $get): bool => ($get('template_type') ?? 'retainer_addon') !== 'retainer_addon')
                                             ->content(fn (Forms\Get $get): string => self::formatCurrencyForExport(self::sumCategory($get, 'main'), $get('currency'))),
                                         Forms\Components\Placeholder::make('subtotal_display')
                                             ->label('Subtotal Keseluruhan')
@@ -492,31 +495,37 @@ class InvoiceResource extends Resource
                                                 return self::formatCurrencyForExport($remaining, $get('currency'));
                                             }),
                                         Forms\Components\Actions::make([
+                                            Forms\Components\Actions\Action::make('save_changes')
+                                                ->label('Simpan Perubahan')
+                                                ->icon('heroicon-o-check')
+                                                ->color('primary')
+                                                ->visible(fn (string $operation): bool => $operation === 'edit')
+                                                ->action(fn ($livewire) => $livewire->saveChanges(false)),
                                             Forms\Components\Actions\Action::make('save_draft')
                                                 ->label('Simpan Draft')
                                                 ->icon('heroicon-o-document-check')
                                                 ->color('gray')
-                                                ->extraAttributes(['class' => 'whitespace-nowrap inline-flex items-center gap-2 px-4 py-2.5'])
+                                                ->visible(fn (string $operation): bool => $operation === 'create')
                                                 ->action(fn ($livewire) => $livewire->saveWithStatus('draft', false)),
                                             Forms\Components\Actions\Action::make('save_sent')
                                                 ->label('Simpan & Tandai Sent')
                                                 ->icon('heroicon-o-paper-airplane')
                                                 ->color('info')
-                                                ->extraAttributes(['class' => 'whitespace-nowrap inline-flex items-center gap-2 px-4 py-2.5'])
+                                                ->visible(fn (string $operation): bool => $operation === 'create')
                                                 ->action(fn ($livewire) => $livewire->saveWithStatus('sent', false)),
                                             Forms\Components\Actions\Action::make('save_pdf')
                                                 ->label('Simpan & Download PDF')
                                                 ->icon('heroicon-o-arrow-down-tray')
-                                                ->color('primary')
-                                                ->extraAttributes(['class' => 'whitespace-nowrap inline-flex items-center gap-2 px-4 py-2.5'])
-                                                ->action(fn ($livewire, Forms\Get $get) => $livewire->saveWithStatus($get('status') ?: 'draft', true)),
+                                                ->color(fn (string $operation): string => $operation === 'edit' ? 'success' : 'primary')
+                                                ->action(fn ($livewire, string $operation) => $operation === 'edit'
+                                                    ? $livewire->saveChanges(true)
+                                                    : $livewire->saveWithStatus('draft', true)),
                                             Forms\Components\Actions\Action::make('cancel')
                                                 ->label('Batal')
                                                 ->color('gray')
                                                 ->outlined()
-                                                ->extraAttributes(['class' => 'whitespace-nowrap inline-flex items-center gap-2 px-4 py-2.5'])
                                                 ->url(fn (): string => static::getUrl('index')),
-                                        ])->extraAttributes(['class' => 'invoice-summary-actions flex flex-wrap items-center gap-3']),
+                                        ])->extraAttributes(['class' => 'invoice-summary-actions']),
                                     ]),
                             ]),
                     ]),

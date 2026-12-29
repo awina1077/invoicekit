@@ -80,17 +80,19 @@ class AdminPanelProvider extends PanelProvider
                         .invoice-summary-actions,
                         .invoice-summary-actions .fi-ac {
                             display: flex !important;
-                            flex-wrap: wrap !important;
-                            align-items: center !important;
-                            gap: 0.75rem !important;
+                            flex-direction: column !important;
+                            align-items: stretch !important;
+                            gap: 0.625rem !important;
+                            width: 100% !important;
                         }
                         .invoice-summary-actions .fi-btn {
                             white-space: nowrap !important;
                             display: inline-flex !important;
                             align-items: center !important;
+                            justify-content: center !important;
                             gap: 0.5rem !important;
                             padding: 0.625rem 1rem !important;
-                            width: auto !important;
+                            width: 100% !important;
                         }
                         .invoice-summary-actions .fi-btn-icon {
                             flex-shrink: 0 !important;

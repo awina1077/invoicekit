@@ -46,6 +46,17 @@ class EditInvoice extends EditRecord
         ];
     }
 
+    public function saveChanges(bool $downloadPdf = false): mixed
+    {
+        $this->save();
+
+        if ($downloadPdf) {
+            return redirect()->route('invoices.pdf.download', $this->record);
+        }
+
+        return null;
+    }
+
     public function saveWithStatus(string $status, bool $downloadPdf = false): mixed
     {
         $this->data['status'] = $status;
