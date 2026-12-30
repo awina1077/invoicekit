@@ -18,6 +18,7 @@ class Invoice extends Model
         'client_id',
         'project_id',
         'parent_invoice_id',
+        'recurring_schedule_id',
         'template_type',
         'term_label',
         'term_percentage',
@@ -59,6 +60,30 @@ class Invoice extends Model
                 $invoice->billing_month = Carbon::parse($invoice->issue_date)->format('Y-m');
             }
         });
+
+        static::deleted(function (Invoice $invoice): void {
+            if (! $invoice->recurring_schedule_id) {
+                return;
+            }
+
+            $schedule = RecurringSchedule::query()->find($invoice->recurring_schedule_id);
+            if (! $schedule) {
+                return;
+            }
+
+            $schedule->completed_cycles = max(0, (int) $schedule->completed_cycles - 1);
+
+            if ($schedule->duration_type === 'fixed' && $schedule->total_cycles && $schedule->completed_cycles < $schedule->total_cycles) {
+                $schedule->is_active = true;
+            }
+
+            $schedule->save();
+        });
+    }
+
+    public function recurringSchedule(): BelongsTo
+    {
+        return $this->belongsTo(RecurringSchedule::class);
     }
 
     public function senderProfile(): BelongsTo

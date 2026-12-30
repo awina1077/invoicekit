@@ -5,6 +5,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class RecurringSchedule extends Model
 {
@@ -40,6 +41,11 @@ class RecurringSchedule extends Model
     public function sourceInvoice(): BelongsTo
     {
         return $this->belongsTo(Invoice::class, 'source_invoice_id');
+    }
+
+    public function generatedInvoices(): HasMany
+    {
+        return $this->hasMany(Invoice::class, 'recurring_schedule_id');
     }
 
     public function senderProfile(): BelongsTo

@@ -88,13 +88,13 @@ class UpcomingRemindersWidget extends BaseWidget
                                 fn (array $item): float => ((float) ($item['qty'] ?? 1)) * ((float) ($item['unit_price'] ?? 0))
                             );
 
-                            $nextId = ((int) Invoice::query()->max('id')) + 1;
-                            $invoiceNumber = 'INV-' . now()->format('Ym') . '-' . str_pad((string) $nextId, 4, '0', STR_PAD_LEFT);
+                            $invoiceNumber = InvoiceResource::generateInvoiceNumber(now());
 
                             $invoice = Invoice::create([
                                 'invoice_number' => $invoiceNumber,
                                 'sender_profile_id' => $record->sender_profile_id,
                                 'client_id' => $record->client_id,
+                                'recurring_schedule_id' => $record->id,
                                 'template_type' => $record->template_type ?: 'retainer_addon',
                                 'billing_month' => now()->format('Y-m'),
                                 'issue_date' => now()->toDateString(),

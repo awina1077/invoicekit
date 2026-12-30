@@ -633,7 +633,7 @@ class InvoiceResource extends Resource
         $set("{$prefix}total_amount", number_format($totalAmount, 2, '.', ''));
     }
 
-    protected static function generateInvoiceNumber(?Carbon $date = null): string
+    public static function generateInvoiceNumber(?Carbon $date = null): string
     {
         $maxSeq = 0;
 

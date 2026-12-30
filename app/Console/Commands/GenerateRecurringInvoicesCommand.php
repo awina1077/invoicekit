@@ -2,6 +2,7 @@
 
 namespace App\Console\Commands;
 
+use App\Filament\Resources\InvoiceResource;
 use App\Mail\RecurringInvoiceDraftReminder;
 use App\Models\Invoice;
 use App\Models\RecurringSchedule;
@@ -59,13 +60,13 @@ class GenerateRecurringInvoicesCommand extends Command
                     fn (array $item): float => ((float) ($item['qty'] ?? 1)) * ((float) ($item['unit_price'] ?? 0))
                 );
 
-                $nextId = ((int) Invoice::query()->max('id')) + 1;
-                $invoiceNumber = 'INV-' . $today->format('Ym') . '-' . str_pad((string) $nextId, 4, '0', STR_PAD_LEFT);
+                $invoiceNumber = InvoiceResource::generateInvoiceNumber($today);
 
                 $invoice = Invoice::create([
                     'invoice_number' => $invoiceNumber,
                     'sender_profile_id' => $schedule->sender_profile_id,
                     'client_id' => $schedule->client_id,
+                    'recurring_schedule_id' => $schedule->id,
                     'template_type' => $schedule->template_type ?: 'retainer_addon',
                     'billing_month' => $billingMonth,
                     'issue_date' => $today->toDateString(),
