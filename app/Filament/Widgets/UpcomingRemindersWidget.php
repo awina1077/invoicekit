@@ -42,18 +42,30 @@ class UpcomingRemindersWidget extends BaseWidget
                 Tables\Columns\TextColumn::make('duration_type')
                     ->label('Siklus')
                     ->badge()
-                    ->formatStateUsing(function (RecurringSchedule $record): string {
-                        if ($record->duration_type === 'fixed') {
-                            $next = $record->completed_cycles + 1;
-                            $suffix = $next >= ($record->total_cycles ?? 0) ? ' — Siklus Terakhir!' : '';
+                    ->state(function (RecurringSchedule $record): string {
+                        $completed = $record->getCompletedCyclesCount();
 
-                            return "{$next}/{$record->total_cycles}{$suffix}";
+                        if ($record->duration_type === 'fixed') {
+                            $target = (int) ($record->total_cycles ?? 0);
+                            if ($target > 0 && $completed >= $target) {
+                                return "{$completed} / {$target} — Selesai";
+                            }
+                            $suffix = ($target > 0 && ($completed + 1) >= $target) ? ' — Siklus Terakhir!' : '';
+
+                            return "{$completed} / {$target}{$suffix}";
                         }
 
-                        return 'Indefinite Bulanan';
+                        return "{$completed} / ∞";
                     })
                     ->color(function (RecurringSchedule $record): string {
-                        if ($record->duration_type === 'fixed' && ($record->completed_cycles + 1) >= ($record->total_cycles ?? 0)) {
+                        $completed = $record->getCompletedCyclesCount();
+                        $target = (int) ($record->total_cycles ?? 0);
+
+                        if ($record->duration_type === 'fixed' && $target > 0 && $completed >= $target) {
+                            return 'success';
+                        }
+
+                        if ($record->duration_type === 'fixed' && $target > 0 && ($completed + 1) >= $target) {
                             return 'warning';
                         }
 
@@ -75,14 +87,20 @@ class UpcomingRemindersWidget extends BaseWidget
                     ->color('primary')
                     ->button()
                     ->size('xs')
+                    ->disabled(fn (RecurringSchedule $record): bool => $record->isCompleted())
                     ->action(function (RecurringSchedule $record) {
-                        $invoice = DB::transaction(function () use ($record): Invoice {
-                            $record->completed_cycles = (int) $record->completed_cycles + 1;
-                            if ($record->duration_type === 'fixed' && $record->total_cycles && $record->completed_cycles >= $record->total_cycles) {
-                                $record->is_active = false;
-                            }
-                            $record->save();
+                        if ($record->isCompleted()) {
+                            $record->syncCycleStatus();
 
+                            Notification::make()
+                                ->title('Jadwal sudah mencapai target total siklus.')
+                                ->warning()
+                                ->send();
+
+                            return null;
+                        }
+
+                        $invoice = DB::transaction(function () use ($record): Invoice {
                             $items = collect($record->default_items ?? []);
                             $subtotal = (float) $items->sum(
                                 fn (array $item): float => ((float) ($item['qty'] ?? 1)) * ((float) ($item['unit_price'] ?? 0))

@@ -61,23 +61,25 @@ class Invoice extends Model
             }
         });
 
+        static::saved(function (Invoice $invoice): void {
+            if ($invoice->wasRecentlyCreated || $invoice->wasChanged('recurring_schedule_id')) {
+                if ($invoice->recurring_schedule_id) {
+                    RecurringSchedule::query()->find($invoice->recurring_schedule_id)?->syncCycleStatus();
+                }
+
+                $originalScheduleId = $invoice->getOriginal('recurring_schedule_id');
+                if ($originalScheduleId && $originalScheduleId !== $invoice->recurring_schedule_id) {
+                    RecurringSchedule::query()->find($originalScheduleId)?->syncCycleStatus();
+                }
+            }
+        });
+
         static::deleted(function (Invoice $invoice): void {
             if (! $invoice->recurring_schedule_id) {
                 return;
             }
 
-            $schedule = RecurringSchedule::query()->find($invoice->recurring_schedule_id);
-            if (! $schedule) {
-                return;
-            }
-
-            $schedule->completed_cycles = max(0, (int) $schedule->completed_cycles - 1);
-
-            if ($schedule->duration_type === 'fixed' && $schedule->total_cycles && $schedule->completed_cycles < $schedule->total_cycles) {
-                $schedule->is_active = true;
-            }
-
-            $schedule->save();
+            RecurringSchedule::query()->find($invoice->recurring_schedule_id)?->syncCycleStatus();
         });
     }
 

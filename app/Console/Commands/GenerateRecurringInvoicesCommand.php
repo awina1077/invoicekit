@@ -26,8 +26,16 @@ class GenerateRecurringInvoicesCommand extends Command
         $schedules = RecurringSchedule::query()
             ->where('is_active', true)
             ->with(['client', 'senderProfile'])
-            ->when(! $force, fn ($query) => $query->where('billing_day', $today->day))
-            ->get();
+            ->get()
+            ->filter(function (RecurringSchedule $schedule) use ($today, $force): bool {
+                if ($schedule->isCompleted()) {
+                    $schedule->syncCycleStatus();
+
+                    return false;
+                }
+
+                return $force || $schedule->isDueOn($today);
+            });
 
         if ($schedules->isEmpty()) {
             $this->info('Tidak ada jadwal recurring yang jatuh tempo hari ini.');
@@ -49,12 +57,6 @@ class GenerateRecurringInvoicesCommand extends Command
             }
 
             $invoice = DB::transaction(function () use ($schedule, $billingMonth, $today): Invoice {
-                $schedule->completed_cycles = (int) $schedule->completed_cycles + 1;
-                if ($schedule->duration_type === 'fixed' && $schedule->total_cycles && $schedule->completed_cycles >= $schedule->total_cycles) {
-                    $schedule->is_active = false;
-                }
-                $schedule->save();
-
                 $items = collect($schedule->default_items ?? []);
                 $subtotal = (float) $items->sum(
                     fn (array $item): float => ((float) ($item['qty'] ?? 1)) * ((float) ($item['unit_price'] ?? 0))

@@ -128,6 +128,11 @@ class RecurringScheduleResource extends Resource
                             ])
                             ->default('indefinite')
                             ->live()
+                            ->afterStateUpdated(function (Forms\Set $set, ?string $state): void {
+                                if ($state !== 'fixed') {
+                                    $set('total_cycles', null);
+                                }
+                            })
                             ->required(),
                         Forms\Components\TextInput::make('total_cycles')
                             ->label('Total Siklus')
@@ -135,13 +140,16 @@ class RecurringScheduleResource extends Resource
                             ->minValue(1)
                             ->visible(fn (Forms\Get $get): bool => $get('duration_type') === 'fixed')
                             ->required(fn (Forms\Get $get): bool => $get('duration_type') === 'fixed')
+                            ->dehydrateStateUsing(fn ($state, Forms\Get $get): ?int => $get('duration_type') === 'fixed' && filled($state) ? (int) $state : null)
                             ->nullable(),
                         Forms\Components\TextInput::make('completed_cycles')
                             ->label('Siklus Selesai')
+                            ->helperText('Otomatis dihitung dari jumlah invoice yang terhubung ke jadwal ini.')
                             ->numeric()
-                            ->minValue(0)
                             ->default(0)
-                            ->required(),
+                            ->formatStateUsing(fn (?RecurringSchedule $record): int => $record?->getCompletedCyclesCount() ?? 0)
+                            ->disabled()
+                            ->dehydrated(false),
                         Forms\Components\Toggle::make('is_active')
                             ->label('Status Aktif')
                             ->default(true)
@@ -323,9 +331,13 @@ class RecurringScheduleResource extends Resource
                     }),
                 Tables\Columns\TextColumn::make('completed_cycles')
                     ->label('Siklus')
-                    ->formatStateUsing(fn (RecurringSchedule $record): string => $record->duration_type === 'fixed'
-                        ? "{$record->completed_cycles} / {$record->total_cycles}"
-                        : "{$record->completed_cycles} / ∞"),
+                    ->state(function (RecurringSchedule $record): string {
+                        $completed = $record->getCompletedCyclesCount();
+
+                        return $record->duration_type === 'fixed'
+                            ? "{$completed} / {$record->total_cycles}"
+                            : "{$completed} / ∞";
+                    }),
                 Tables\Columns\IconColumn::make('is_active')
                     ->label('Aktif')
                     ->boolean(),
